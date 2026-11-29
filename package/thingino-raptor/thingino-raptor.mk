@@ -1,4 +1,4 @@
-THINGINO_RAPTOR_VERSION = 101fb359f941d4f8724c74af8617477f00bd4520
+THINGINO_RAPTOR_VERSION = eea0972f10c1a97e304bea0f87531a4ec8ffb4f0
 THINGINO_RAPTOR_SITE = https://github.com/gtxaspec/raptor
 THINGINO_RAPTOR_SITE_METHOD = git
 
@@ -38,7 +38,7 @@ THINGINO_RAPTOR_PLATFORM = $(shell echo $(SOC_FAMILY) | tr a-z A-Z)
 # Feature flags
 ifeq ($(BR2_PACKAGE_THINGINO_RAPTOR_AAC),y)
 THINGINO_RAPTOR_MAKE_OPTS += AAC=1
-THINGINO_RAPTOR_DEPENDENCIES += faac libhelix-aac
+THINGINO_RAPTOR_DEPENDENCIES += faac
 endif
 
 ifeq ($(BR2_PACKAGE_THINGINO_RAPTOR_OPUS),y)
@@ -318,6 +318,15 @@ define THINGINO_RAPTOR_INSTALL_PREVIEW
 		$(TARGET_DIR)/var/www/preview.html
 endef
 THINGINO_RAPTOR_TARGET_FINALIZE_HOOKS += THINGINO_RAPTOR_INSTALL_PREVIEW
+
+# Raptor's copy of the imaging script, installed over thingino-webui's for the
+# same reason as preview.html above. The noise-reduction fields are left to
+# streamer-image.js, so the common script stays streamer-agnostic.
+define THINGINO_RAPTOR_INSTALL_PREVIEW_JS
+	$(INSTALL) -D -m 0644 $(THINGINO_RAPTOR_PKGDIR)/files/www/a/preview.js \
+		$(TARGET_DIR)/var/www/a/preview.js
+endef
+THINGINO_RAPTOR_TARGET_FINALIZE_HOOKS += THINGINO_RAPTOR_INSTALL_PREVIEW_JS
 
 # Raptor-only send2 capture (copy_photo/copy_video via raptorctl/RMR). Installed
 # from a finalize hook so it wins over package/thingino-send2's prudynt default

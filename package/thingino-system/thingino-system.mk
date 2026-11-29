@@ -7,6 +7,7 @@ define THINGINO_SYSTEM_BUSYBOX_CONFIG_FIXUPS_SWAP
 	$(call KCONFIG_ENABLE_OPT,CONFIG_SWAPON)
 	$(call KCONFIG_ENABLE_OPT,CONFIG_SWAPOFF)
 	$(call KCONFIG_ENABLE_OPT,CONFIG_FEATURE_SWAPON_DISCARD)
+	$(call KCONFIG_ENABLE_OPT,CONFIG_FEATURE_SWAPON_PRI)
 endef
 
 define THINGINO_SYSTEM_BUSYBOX_CONFIG_FIXUPS_NAND
@@ -23,7 +24,7 @@ define THINGINO_SYSTEM_BUSYBOX_CONFIG_FIXUPS_NAND
 endef
 
 define THINGINO_SYSTEM_BUSYBOX_CONFIG_FIXUPS
-	$(if $(filter y,$(BR2_PACKAGE_THINGINO_SYSTEM_SWAP)),$(call THINGINO_SYSTEM_BUSYBOX_CONFIG_FIXUPS_SWAP))
+	$(if $(filter y,$(BR2_PACKAGE_THINGINO_SYSTEM_SWAP) $(BR2_PACKAGE_THINGINO_SYSTEM_ZRAM)),$(call THINGINO_SYSTEM_BUSYBOX_CONFIG_FIXUPS_SWAP))
 	$(if $(filter y,$(BR2_THINGINO_FLASH_NAND)),$(call THINGINO_SYSTEM_BUSYBOX_CONFIG_FIXUPS_NAND))
 endef
 
@@ -74,6 +75,11 @@ define THINGINO_SYSTEM_INSTALL_TARGET_CMDS
 			$(TARGET_DIR)/etc/init.d/S35swap; \
 	fi
 
+	if [ "$(BR2_PACKAGE_THINGINO_SYSTEM_ZRAM)" = "y" ]; then \
+		$(INSTALL) -D -m 0755 $(THINGINO_SYSTEM_PKGDIR)/files/S12swap \
+			$(TARGET_DIR)/etc/init.d/S12swap; \
+	fi
+
 	# The A1 keeps USB and its disk filesystems out of the kernel image -
 	# nothing mounts a disk or talks USB before userspace, and that is what
 	# lets the kernel fit the 1600 KiB partition. None of it autoloads.
@@ -103,6 +109,8 @@ define THINGINO_SYSTEM_INSTALL_TARGET_CMDS
 			$(TARGET_DIR)/usr/sbin/soc; \
 		$(INSTALL) -D -m 0755 $(THINGINO_SYSTEM_PKGDIR)/files/ingenic/S03mac \
 			$(TARGET_DIR)/etc/init.d/S03mac; \
+		$(INSTALL) -D -m 0644 $(THINGINO_SYSTEM_PKGDIR)/files/ingenic/lib-serial-mac \
+			$(TARGET_DIR)/etc/init.d/lib-serial-mac; \
 		if [ "$(BR2_PACKAGE_THINGINO_SYSTEM_USB_ROLE)" = "y" ]; then \
 			$(INSTALL) -D -m 0755 $(THINGINO_SYSTEM_PKGDIR)/files/ingenic/usb-role \
 				$(TARGET_DIR)/usr/sbin/usb-role; \
