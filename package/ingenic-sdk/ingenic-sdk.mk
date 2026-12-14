@@ -1,7 +1,7 @@
 INGENIC_SDK_SITE_METHOD = git
 INGENIC_SDK_SITE = https://github.com/themactep/ingenic-sdk
 INGENIC_SDK_SITE_BRANCH = master
-INGENIC_SDK_VERSION = 9bb8ad519947deac4282f322da1beb14e17060c0
+INGENIC_SDK_VERSION = fb8d2ee6236b3ebeaf9b01edc824dd4727e3723e
 
 INGENIC_SDK_LICENSE = GPL-3.0
 INGENIC_SDK_LICENSE_FILES = LICENSE
@@ -267,7 +267,7 @@ define INSTALL_AUDIO_SUPPORT
 endef
 
 define INGENIC_SDK_INSTALL_TARGET_CMDS
-	krel="$$( $(MAKE) -s -C $(LINUX_DIR) kernelrelease 2>/dev/null )"; \
+	krel="$$( $(MAKE) -s --no-print-directory -C $(LINUX_DIR) kernelrelease 2>/dev/null )"; \
 	if [ -z "$$krel" ]; then krel="$(LINUX_VERSION_PROBED)"; fi; \
 	for root in "$(TARGET_DIR)" "$(BASE_TARGET_DIR)"; do \
 		[ -n "$$root" ] || continue; \

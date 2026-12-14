@@ -160,6 +160,34 @@ config BR2_PACKAGE_TIMPS_WEBRTC
 	  Gated at runtime by webrtc.enabled in timps.conf (default 2,
 	  restart-required), so enabling this is not a one-way door.
 
+config BR2_PACKAGE_TIMPS_WEBTORRENT
+	bool "WebTorrent remote viewing"
+	default n
+	depends on BR2_PACKAGE_TIMPS_WEBRTC
+	select BR2_PACKAGE_CA_CERTIFICATES
+	help
+	  Remote viewing without port forwarding: a share
+	  link opens viewer.thingino.com, which meets the camera on public
+	  WebTorrent trackers and plays it over WebRTC. Same protocol and
+	  link format as raptor's WebTorrent sharing.
+
+	  Off at runtime until webtorrent.enabled = 1 (live, via /control
+	  or the WebUI preview page). While on, the camera keeps outbound
+	  wss:// connections to public trackers and asks a public STUN
+	  server for its address; both see the camera's public IP. The
+	  share link is the only access control: anyone who has it can
+	  watch. A new link (rotate) ends the current remote viewers and
+	  the old link stops working.
+
+	  Needs outbound TCP 443 and UDP from the camera's network. No
+	  TURN relay: a symmetric NAT on either side can prevent the
+	  connection. H.264 video only; remote audio is G.711 from
+	  audio.codec2.
+
+	  Selects ca-certificates for the tracker certificate check.
+	  Measured timpsd cost: about +32 KB on T31/T23 (the CA bundle
+	  file comes on top).
+
 config BR2_PACKAGE_TIMPS_SRT
 	bool "SRT output (libsrt)"
 	select BR2_PACKAGE_LIBSRT
@@ -167,6 +195,21 @@ config BR2_PACKAGE_TIMPS_SRT
 	  Enable MPEG-TS over SRT output in listener mode. The camera
 	  acts as an SRT listener, serving live video+audio.
 	  Playback: ffplay srt://<ip>:9000
+
+config BR2_PACKAGE_TIMPS_SINGLE_STREAM
+	bool "Only one video stream (no substream)"
+	default n
+	help
+	  Ship /etc/timps.conf with video1.enabled = 0,
+	  http.preview_chn = 0 and motion.monitor_stream = 0, for cameras without the memory or encoder
+	  capacity for a second stream. timps then creates only the main
+	  stream; the WebUI greys out the substream controls, and ONVIF
+	  announces one profile.
+
+	  Clients that ask for the substream do not fail: rtsp://.../ch1
+	  plays the main stream at full size, and /snapshot.jpg?chn=1
+	  answers 404. The setting stays editable: video1.enabled = 1 in
+	  /etc/timps.conf and a timps restart bring the substream back.
 
 config BR2_PACKAGE_TIMPS_OSD_HINTING
 	bool "OSD text autohinting (geometric stem snapping)"

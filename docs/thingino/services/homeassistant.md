@@ -33,6 +33,7 @@ Within a few seconds HA will show a new device containing all enabled entities.
 | `discovery_prefix` | `"homeassistant"` | MQTT discovery prefix (match HA setting) |
 | `state_interval` | `15` | Seconds between state polls |
 | `discovery_interval` | `3600` | Re-publish discovery every N seconds (survives HA restarts) |
+| `availability_interval` | `60` | Minimum 60. Re-assert retained availability every N seconds (checked once per state poll, so the effective cadence is the first state poll at or after this interval; `discovery_interval` is independent) |
 | `ota_check_interval` | `21600` | Seconds between GitHub firmware release checks (Firmware update entity) |
 | `device_name` | `""` | Override device name (defaults to hostname) |
 | `device_model` | `""` | Override device model string |
@@ -105,6 +106,23 @@ swaps.
 | Firmware install | — | `cameras/<id>/firmware/set` (payload: `install`) |
 | PTZ | — | `cameras/<id>/ptz/{up,down,left,right,home}/set` |
 | Availability | `cameras/<id>/status` | — (`online` / `offline`) |
+
+## Availability
+
+The camera publishes a retained `online` to `cameras/<id>/status`. The
+subscriber that handles commands holds a retained QoS 1 last will (`offline`),
+so an ungraceful death clears availability on the broker even when the camera
+cannot publish. A graceful stop publishes retained `offline` at QoS 1 from
+`S93ha` after reaping the daemon and its children.
+
+Two caveats:
+
+- If the broker is unreachable at shutdown, the explicit `offline` cannot be
+  delivered. A will does not fire on a clean disconnect, so the broker keeps
+  the stale retained `online` until the camera boots and connects again.
+- The stop path waits for the daemon, the watchdog and the publishers: up to
+  about 14 s on a slow shutdown (3 s watchdog, 5 s reap, 1 s re-check, 5 s
+  publish). A normal stop finishes in well under a second.
 
 ## Accepted command payloads
 

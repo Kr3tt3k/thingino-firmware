@@ -51,12 +51,19 @@ strip_json_string() {
 	esac
 }
 
+# The normalize_* functions run inside $( ), where an exit ends only the
+# subshell: they return 1 for an invalid value, and the caller answers.
 normalize_bool() {
 	case "$(printf '%s' "$1" | tr 'A-Z' 'a-z')" in
 		1 | true | yes | on) printf 'true' ;;
 		0 | false | no | off | "" | null) printf 'false' ;;
-		*) json_error 422 "Invalid boolean value" "422 Unprocessable Entity" ;;
+		*) return 1 ;;
 	esac
+}
+
+# The answer for an invalid boolean: call it after ||, never inside $( ).
+bad_bool() {
+	json_error 422 "Invalid boolean value" "422 Unprocessable Entity"
 }
 
 ensure_config() {
@@ -96,6 +103,7 @@ handle_post() {
 	new_discovery_prefix=$(jct "$REQ_FILE" get discovery_prefix 2>/dev/null)
 	new_state_interval=$(jct "$REQ_FILE" get state_interval 2>/dev/null)
 	new_discovery_interval=$(jct "$REQ_FILE" get discovery_interval 2>/dev/null)
+	new_availability_interval=$(jct "$REQ_FILE" get availability_interval 2>/dev/null)
 	new_ota_check_interval=$(jct "$REQ_FILE" get ota_check_interval 2>/dev/null)
 
 	# MQTT nested fields
@@ -124,27 +132,35 @@ handle_post() {
 	new_en_snapshot=$(jct "$REQ_FILE" get enable_snapshot 2>/dev/null)
 	new_en_reboot=$(jct "$REQ_FILE" get enable_reboot 2>/dev/null)
 	new_en_ota=$(jct "$REQ_FILE" get enable_ota 2>/dev/null)
+	new_en_doorbell=$(jct "$REQ_FILE" get enable_doorbell 2>/dev/null)
+	new_en_firmware_version=$(jct "$REQ_FILE" get enable_firmware_version 2>/dev/null)
+	new_en_firmware_timestamp=$(jct "$REQ_FILE" get enable_firmware_timestamp 2>/dev/null)
+	new_en_live_view=$(jct "$REQ_FILE" get enable_live_view 2>/dev/null)
 
 	# Normalize
-	enabled=$(normalize_bool "$new_enabled")
-	mqtt_ssl=$(normalize_bool "$new_mqtt_ssl")
-	mqtt_tls_skip_verify=$(normalize_bool "$new_mqtt_tls_skip_verify")
-	en_motion=$(normalize_bool "$new_en_motion")
-	en_motion_guard=$(normalize_bool "$new_en_motion_guard")
-	en_ircut=$(normalize_bool "$new_en_ircut")
-	en_daynight=$(normalize_bool "$new_en_daynight")
-	en_privacy=$(normalize_bool "$new_en_privacy")
-	en_color=$(normalize_bool "$new_en_color")
-	en_ir850=$(normalize_bool "$new_en_ir850")
-	en_ir940=$(normalize_bool "$new_en_ir940")
-	en_white=$(normalize_bool "$new_en_white")
-	en_floodlight=$(normalize_bool "$new_en_floodlight")
-	en_lamp_socket=$(normalize_bool "$new_en_lamp_socket")
-	en_gain=$(normalize_bool "$new_en_gain")
-	en_rssi=$(normalize_bool "$new_en_rssi")
-	en_snapshot=$(normalize_bool "$new_en_snapshot")
-	en_reboot=$(normalize_bool "$new_en_reboot")
-	en_ota=$(normalize_bool "$new_en_ota")
+	enabled=$(normalize_bool "$new_enabled") || bad_bool
+	mqtt_ssl=$(normalize_bool "$new_mqtt_ssl") || bad_bool
+	mqtt_tls_skip_verify=$(normalize_bool "$new_mqtt_tls_skip_verify") || bad_bool
+	en_motion=$(normalize_bool "$new_en_motion") || bad_bool
+	en_motion_guard=$(normalize_bool "$new_en_motion_guard") || bad_bool
+	en_ircut=$(normalize_bool "$new_en_ircut") || bad_bool
+	en_daynight=$(normalize_bool "$new_en_daynight") || bad_bool
+	en_privacy=$(normalize_bool "$new_en_privacy") || bad_bool
+	en_color=$(normalize_bool "$new_en_color") || bad_bool
+	en_ir850=$(normalize_bool "$new_en_ir850") || bad_bool
+	en_ir940=$(normalize_bool "$new_en_ir940") || bad_bool
+	en_white=$(normalize_bool "$new_en_white") || bad_bool
+	en_floodlight=$(normalize_bool "$new_en_floodlight") || bad_bool
+	en_lamp_socket=$(normalize_bool "$new_en_lamp_socket") || bad_bool
+	en_gain=$(normalize_bool "$new_en_gain") || bad_bool
+	en_rssi=$(normalize_bool "$new_en_rssi") || bad_bool
+	en_snapshot=$(normalize_bool "$new_en_snapshot") || bad_bool
+	en_reboot=$(normalize_bool "$new_en_reboot") || bad_bool
+	en_ota=$(normalize_bool "$new_en_ota") || bad_bool
+	en_doorbell=$(normalize_bool "$new_en_doorbell") || bad_bool
+	en_firmware_version=$(normalize_bool "$new_en_firmware_version") || bad_bool
+	en_firmware_timestamp=$(normalize_bool "$new_en_firmware_timestamp") || bad_bool
+	en_live_view=$(normalize_bool "$new_en_live_view") || bad_bool
 
 	device_name=$(strip_json_string "$new_device_name")
 	device_model=$(strip_json_string "$new_device_model")
@@ -156,6 +172,7 @@ handle_post() {
 	mqtt_client_id=$(strip_json_string "$new_mqtt_client_id")
 	state_interval=$(strip_json_string "$new_state_interval")
 	discovery_interval=$(strip_json_string "$new_discovery_interval")
+	availability_interval=$(strip_json_string "$new_availability_interval")
 	ota_check_interval=$(strip_json_string "$new_ota_check_interval")
 
 	# Defaults
@@ -164,6 +181,13 @@ handle_post() {
 	[ -n "$mqtt_client_id" ] || mqtt_client_id="thingino-ha"
 	[ -n "$state_interval" ] || state_interval="15"
 	[ -n "$discovery_interval" ] || discovery_interval="3600"
+	[ -n "$availability_interval" ] || availability_interval="60"
+	case "$availability_interval" in
+		'' | *[!0-9]*) availability_interval="60" ;;
+	esac
+	if [ "$availability_interval" -lt 60 ]; then
+		availability_interval="60"
+	fi
 	[ -n "$ota_check_interval" ] || ota_check_interval="21600"
 
 	if [ "$enabled" = "true" ] && [ -z "$mqtt_host" ]; then
@@ -180,6 +204,7 @@ handle_post() {
 	jct "$TMP_FILE" set "${DOMAIN}.discovery_prefix" "$discovery_prefix" >/dev/null 2>&1
 	jct "$TMP_FILE" set "${DOMAIN}.state_interval" "$state_interval" >/dev/null 2>&1
 	jct "$TMP_FILE" set "${DOMAIN}.discovery_interval" "$discovery_interval" >/dev/null 2>&1
+	jct "$TMP_FILE" set "${DOMAIN}.availability_interval" "$availability_interval" >/dev/null 2>&1
 	jct "$TMP_FILE" set "${DOMAIN}.ota_check_interval" "$ota_check_interval" >/dev/null 2>&1
 	jct "$TMP_FILE" set "${DOMAIN}.mqtt.host" "$mqtt_host" >/dev/null 2>&1
 	jct "$TMP_FILE" set "${DOMAIN}.mqtt.port" "$mqtt_port" >/dev/null 2>&1
@@ -206,6 +231,10 @@ handle_post() {
 	jct "$TMP_FILE" set "${DOMAIN}.enable_snapshot" "$en_snapshot" >/dev/null 2>&1
 	jct "$TMP_FILE" set "${DOMAIN}.enable_reboot" "$en_reboot" >/dev/null 2>&1
 	jct "$TMP_FILE" set "${DOMAIN}.enable_ota" "$en_ota" >/dev/null 2>&1
+	jct "$TMP_FILE" set "${DOMAIN}.enable_doorbell" "$en_doorbell" >/dev/null 2>&1
+	jct "$TMP_FILE" set "${DOMAIN}.enable_firmware_version" "$en_firmware_version" >/dev/null 2>&1
+	jct "$TMP_FILE" set "${DOMAIN}.enable_firmware_timestamp" "$en_firmware_timestamp" >/dev/null 2>&1
+	jct "$TMP_FILE" set "${DOMAIN}.enable_live_view" "$en_live_view" >/dev/null 2>&1
 
 	jct "$CONFIG_FILE" import "$TMP_FILE" >/dev/null 2>&1
 

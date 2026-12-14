@@ -335,7 +335,7 @@ Thingino uses a layered configuration system:
 4. **Local overrides**:
    - `user/common/local.fragment` - Local Buildroot config additions
    - `user/common/local.uenv.txt` - Local U-Boot environment
-   - `user/common/thingino.json` - Layered `/etc/thingino.json` additions and overrides
+   - `user/common/thingino.user.json` - Layered `/etc/thingino.json` additions and overrides
    - `local.mk` - Local Makefile overrides
 
 ### Configuration Targets
@@ -951,6 +951,12 @@ Firmware is assembled from multiple partitions:
 | DATA      | Dynamic    | Dynamic | Overlay layers (JFFS2)      |
 
 Sizes are 64KB-aligned for JFFS2 compatibility.
+
+`FLASH_SIZE_MB` is the physical chip size. To build an 8 MB or 16 MB layout on
+a camera with a larger chip, set `BR2_THINGINO_FLASH_CAP_8M=y` or
+`BR2_THINGINO_FLASH_CAP_16M=y` in its defconfig. The effective layout size is
+`FLASH_LAYOUT_MB` and drives the partition table, the data partition, and the
+final image size. The 8 MB cap wins when both are enabled.
 
 ---
 

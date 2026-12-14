@@ -60,9 +60,13 @@ read_config() {
 	ntp_server_3=""
 	dhcp_ignore_timezone=""
 	sync_status_raw_base64=""
+	tz_custom="{}"
 
 	[ -f /etc/timezone ] && tz_name="$(cat /etc/timezone)"
 	[ -f /etc/TZ ] && tz_data="$(cat /etc/TZ)"
+	if [ -f /etc/tz.user.json ]; then
+		tz_custom=$(jct /etc/tz.user.json print 2>/dev/null) || tz_custom="{}"
+	fi
 
 	if [ "user" = "$(cat /etc/timezone.source 2>/dev/null)" ]; then
 		dhcp_ignore_timezone="true"
@@ -121,9 +125,22 @@ handle_get() {
   "ntp_server_2": "$(json_escape "$ntp_server_2")",
   "ntp_server_3": "$(json_escape "$ntp_server_3")",
   "dhcp_ignore_timezone": "$(json_escape "$dhcp_ignore_timezone")",
-  "sync_status_raw_base64": "$(json_escape "$sync_status_raw_base64")"
+  "sync_status_raw_base64": "$(json_escape "$sync_status_raw_base64")",
+  "tz_custom": $tz_custom
 }
 EOF
+}
+
+# ntpd reads its server list only at start, so a changed list is applied by
+# restarting it. /tmp/ntp.conf is what timectl set-ntp and the reset action
+# write; compare it before and after the save. The time zone needs nothing:
+# daemons re-read /etc/TZ.
+# 0: restarted, 1: unchanged or no init script, 2: restart failed
+restart_ntpd_if_changed() {
+	[ "$1" = "$(cat "$NTP_WORKING_FILE" 2>/dev/null)" ] && return 1
+	[ -x /etc/init.d/S49ntpd ] || return 1
+	/etc/init.d/S49ntpd restart >/dev/null 2>&1 || return 2
+	return 0
 }
 
 handle_post() {
@@ -134,7 +151,13 @@ handle_post() {
 	case "$action" in
 		reset)
 			if [ -f "/rom$NTP_DEFAULT_FILE" ]; then
+				ntp_before=$(cat "$NTP_WORKING_FILE" 2>/dev/null)
 				cp -f "/rom$NTP_DEFAULT_FILE" "$NTP_WORKING_FILE"
+				restart_ntpd_if_changed "$ntp_before"
+				case $? in
+					0) send_json '{"status":"ok","message":"NTP servers reset to defaults; the NTP client restarted to use them"}' ;;
+					2) json_error 500 "NTP configuration reset to defaults, but the NTP client failed to restart" "500 Internal Server Error" ;;
+				esac
 				send_json '{"status":"ok","message":"NTP configuration reset to defaults"}'
 			else
 				json_error 404 "Default NTP configuration not found" "404 Not Found"
@@ -165,8 +188,43 @@ handle_post() {
 				json_error 422 "Timezone name cannot be empty" "422 Unprocessable Entity"
 			fi
 
+			ntp_before=$(cat "$NTP_WORKING_FILE" 2>/dev/null)
 			write_config
+			restart_ntpd_if_changed "$ntp_before"
+			case $? in
+				0) send_json '{"status":"ok","message":"Time configuration updated; the NTP client restarted with the new servers"}' ;;
+				2) json_error 500 "Time configuration saved, but the NTP client failed to restart" "500 Internal Server Error" ;;
+			esac
 			send_json '{"status":"ok","message":"Time configuration updated"}'
+			;;
+
+		tz_custom_set)
+			tz_custom_name=$(jct "$REQ_FILE" get tz_custom_name 2>/dev/null)
+			tz_custom_posix=$(jct "$REQ_FILE" get tz_custom_posix 2>/dev/null)
+
+			if [ -z "$tz_custom_name" ] || [ -z "$tz_custom_posix" ]; then
+				json_error 422 "Custom time zone name and POSIX TZ string are required" "422 Unprocessable Entity"
+			fi
+
+			if message=$(timectl set-timezone-custom "$tz_custom_name" "$tz_custom_posix" 2>&1); then
+				send_json '{"status":"ok","message":"Custom time zone saved"}'
+			else
+				json_error 422 "$message" "422 Unprocessable Entity"
+			fi
+			;;
+
+		tz_custom_remove)
+			tz_custom_name=$(jct "$REQ_FILE" get tz_custom_name 2>/dev/null)
+
+			if [ -z "$tz_custom_name" ]; then
+				json_error 422 "Custom time zone name is required" "422 Unprocessable Entity"
+			fi
+
+			if message=$(timectl remove-timezone-custom "$tz_custom_name" 2>&1); then
+				send_json '{"status":"ok","message":"Custom time zone removed"}'
+			else
+				json_error 422 "$message" "422 Unprocessable Entity"
+			fi
 			;;
 
 		*)

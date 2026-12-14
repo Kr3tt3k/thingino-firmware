@@ -1,7 +1,7 @@
 PRUDYNT_T_SITE_METHOD = git
 PRUDYNT_T_SITE = https://github.com/themactep/prudynt-t
-PRUDYNT_T_SITE_BRANCH = stable
-PRUDYNT_T_VERSION = 75a1ece2b65a3e757a066b9e7508613368983844
+PRUDYNT_T_SITE_BRANCH = master
+PRUDYNT_T_VERSION = 11fc604af5c5c185a9b6962967133f702c6b73e6
 
 PRUDYNT_T_OVERRIDE_FILE = $(BR2_EXTERNAL_THINGINO_PATH)/$(CAMERA_SUBDIR)/$(CAMERA)/prudynt.json
 
@@ -190,6 +190,10 @@ PRUDYNT_LDFLAGS += -lssl -lcrypto -ljuice
 endif
 
 ifeq ($(BR2_PACKAGE_MBEDTLS),y)
+# Declared, not inherited through libdatachannel: prudynt links mbedTLS itself,
+# and without the dependency its per-package sysroot keeps whatever copy a
+# transitive dependency happened to carry.
+PRUDYNT_T_DEPENDENCIES += mbedtls
 PRUDYNT_LDFLAGS += -lmbedtls -lmbedx509 -lmbedcrypto -ljuice
 endif
 endif

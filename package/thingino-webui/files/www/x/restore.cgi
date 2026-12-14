@@ -1,13 +1,32 @@
 #!/bin/sh
-# shellcheck disable=SC1091,SC2046,SC2181
+# shellcheck disable=SC1091,SC2181,SC3043
 
 # Check authentication
 . /var/www/x/auth.sh
 require_auth
 
+# f from the query string: each value is assigned, never evaluated,
+# and any other key is ignored.
+read_query() {
+	local pair key value IFS='&' noglob=
+	case $- in *f*) noglob=1 ;; esac
+	set -f
+	for pair in $1; do
+		key=${pair%%=*}
+		value=
+		case "$pair" in
+			*=*) value=${pair#*=} ;;
+		esac
+		case "$key" in
+			f) f=$value ;;
+		esac
+	done
+	[ -n "$noglob" ] || set +f
+}
+f=''
 # Parse query string
 if [ -n "$QUERY_STRING" ]; then
-	eval $(echo "$QUERY_STRING" | sed "s/&/;/g")
+	read_query "$QUERY_STRING"
 fi
 
 # Get referer for redirect back
@@ -31,8 +50,18 @@ if [ ! -f "/rom/$file" ]; then
 	exit 1
 fi
 
-# Restore file from ROM
-cp "/rom/$file" "$file"
+# The runtime thingino.json is built in tmpfs from the image file and the user
+# delta. Resetting it means clearing the delta; the overlay config file is
+# never written.
+if [ "$file" = "/etc/thingino.json" ]; then
+	if printf '{}\n' >/etc/thingino.user.json; then
+		[ ! -x /usr/sbin/thingino-config ] || /usr/sbin/thingino-config merge
+	else
+		false
+	fi
+else
+	cp "/rom/$file" "$file"
+fi
 
 if [ $? -eq 0 ]; then
 	printf 'Status: 302 Found\n'

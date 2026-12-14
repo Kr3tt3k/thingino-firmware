@@ -135,6 +135,8 @@ define THINGINO_WEBUI_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/var/www/tool-send2-storage.html
 	$(INSTALL) -D -m 0644 $(THINGINO_WEBUI_PKGDIR)/files/www/tool-send2-telegram.html \
 		$(TARGET_DIR)/var/www/tool-send2-telegram.html
+	$(INSTALL) -D -m 0644 $(THINGINO_WEBUI_PKGDIR)/files/www/tool-send2-train.html \
+		$(TARGET_DIR)/var/www/tool-send2-train.html
 	$(INSTALL) -D -m 0644 $(THINGINO_WEBUI_PKGDIR)/files/www/tool-send2-webhook.html \
 		$(TARGET_DIR)/var/www/tool-send2-webhook.html
 	$(INSTALL) -D -m 0644 $(THINGINO_WEBUI_PKGDIR)/files/www/tool-send2-xmpp.html \
@@ -165,6 +167,10 @@ define THINGINO_WEBUI_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/var/www/a/control-bar.js
 	$(INSTALL) -D -m 0644 $(THINGINO_WEBUI_PKGDIR)/files/www/a/firmware-reset.js \
 		$(TARGET_DIR)/var/www/a/firmware-reset.js
+	$(INSTALL) -D -m 0644 $(THINGINO_WEBUI_PKGDIR)/files/www/a/fmp4-codec.js \
+		$(TARGET_DIR)/var/www/a/fmp4-codec.js
+	$(INSTALL) -D -m 0644 $(THINGINO_WEBUI_PKGDIR)/files/www/a/fmp4-file-player.js \
+		$(TARGET_DIR)/var/www/a/fmp4-file-player.js
 	$(INSTALL) -D -m 0644 $(THINGINO_WEBUI_PKGDIR)/files/www/a/footer.js \
 		$(TARGET_DIR)/var/www/a/footer.js
 	$(INSTALL) -D -m 0644 $(THINGINO_WEBUI_PKGDIR)/files/www/a/gphotos-auth-callback.js \
@@ -219,6 +225,8 @@ define THINGINO_WEBUI_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/var/www/a/tool-send2-storage.js
 	$(INSTALL) -D -m 0644 $(THINGINO_WEBUI_PKGDIR)/files/www/a/tool-send2-telegram.js \
 		$(TARGET_DIR)/var/www/a/tool-send2-telegram.js
+	$(INSTALL) -D -m 0644 $(THINGINO_WEBUI_PKGDIR)/files/www/a/tool-send2-train.js \
+		$(TARGET_DIR)/var/www/a/tool-send2-train.js
 	$(INSTALL) -D -m 0644 $(THINGINO_WEBUI_PKGDIR)/files/www/a/tool-send2-webhook.js \
 		$(TARGET_DIR)/var/www/a/tool-send2-webhook.js
 	$(INSTALL) -D -m 0644 $(THINGINO_WEBUI_PKGDIR)/files/www/a/tool-send2-xmpp.js \
@@ -372,6 +380,20 @@ define THINGINO_WEBUI_OFFLINE_REWRITE
 	fi
 endef
 ROOTFS_PRE_CMD_HOOKS += THINGINO_WEBUI_OFFLINE_REWRITE
+
+# Final asset tag — the install-time tag above covers only this package's
+# pages and hashes only its own files/www/a mtimes. Streamer packages (raptor,
+# prudynt-t, timps) install their pages and /a/ scripts later, and the
+# paranoid rewrite adds /a/vendor references, so re-tag every page here with
+# a hash of the final /var/www/a. uhttpd caches /a/ (-M/-F, 0008), so a page
+# must reference a new URL whenever an asset changes. A precompressed .gz
+# copy, when one is added, has to be made after this hook.
+define THINGINO_WEBUI_FINAL_ASSET_TAG
+	python3 "$(THINGINO_WEBUI_PKGDIR)/scripts/apply_asset_tag.py" auto "$(TARGET_DIR)/var/www"
+endef
+ifeq ($(BR2_PACKAGE_THINGINO_WEBUI),y)
+ROOTFS_PRE_CMD_HOOKS += THINGINO_WEBUI_FINAL_ASSET_TAG
+endif
 
 # Plugin assembly finalize hook — runs after every package is installed,
 # discovers *.webui.json manifests, merges nav/scripts/styles, and re-applies

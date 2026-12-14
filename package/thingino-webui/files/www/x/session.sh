@@ -19,6 +19,16 @@ generate_session_id() {
 	head -c 16 /dev/urandom | hexdump -e '16/1 "%02x" "\n"'
 }
 
+# Accept only the 32 lowercase hex characters generate_session_id emits.
+# The id is used as a path component below, so anything else (notably
+# "../") would let a request address a file outside SESSION_DIR.
+valid_session_id() {
+	case "$1" in
+		'' | *[!0-9a-f]*) return 1 ;;
+	esac
+	[ ${#1} -eq 32 ]
+}
+
 # Create a new session
 # Usage: create_session <username> <is_default_password>
 create_session() {
@@ -53,6 +63,8 @@ validate_session() {
 	local session_file="$SESSION_DIR/$session_id"
 	local now
 
+	valid_session_id "$session_id" || return 1
+
 	# Check if session file exists
 	[ -f "$session_file" ] || return 1
 
@@ -71,23 +83,13 @@ validate_session() {
 	return 0
 }
 
-# Get session data
-# Usage: get_session_data <session_id> <key>
-get_session_data() {
-	local session_id="$1"
-	local key="$2"
-	local session_file="$SESSION_DIR/$session_id"
-
-	[ -f "$session_file" ] || return 1
-
-	. "$session_file"
-	eval echo "\$$key"
-}
-
 # Delete a session
 # Usage: delete_session <session_id>
 delete_session() {
 	local session_id="$1"
+
+	valid_session_id "$session_id" || return 1
+
 	rm -f "$SESSION_DIR/$session_id"
 }
 
@@ -109,7 +111,9 @@ get_session_from_cookie() {
 		case "$c" in
 			"$COOKIE_NAME"=*)
 				val="${c#*=}"
-				printf '%s' "${val%% *}"
+				val="${val%% *}"
+				valid_session_id "$val" || return 1
+				printf '%s' "$val"
 				return 0
 				;;
 		esac
