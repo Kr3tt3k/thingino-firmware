@@ -1,0 +1,72 @@
+/dts-v1/;
+
+#include <dt-bindings/input/input.h>
+#include "PRJ008.dtsi"
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/*
+ * Sonoff CAM Outdoor DUO (CAM-C44HE) - Ingenic T33N (PRJ008), 128MB RAM,
+ * 2x SmartSens SC4336P (2560x1440 @15fps, MIPI, I2C 0x30, 24MHz MCLK),
+ * 32MB SPI NOR. Based on the stock firmware v1.0.4-20260730 DT analysis.
+ *
+ * EXPERIMENTAL: nothing here is hardware-validated yet.
+ */
+
+/ {
+    compatible = "ingenic,isvp", "ingenic,PRJ008";
+};
+
+/* Sensor reset is shared PA20 (GPIO 20) per stock analysis */
+&i2c0 {
+    pinctrl-0 = <&i2c0_pa>;
+    pinctrl-names = "default";
+    clock-frequency = <100000>;
+    status = "okay";
+};
+
+/* Keep Zigbee NCP UART alive (PB29/30 in stock DT; collides with cam2 IR-cut
+ * GPIO 61/62 in the stock pin mux - both cannot be right, verify on hw) */
+&uart2 {
+    status = "okay";
+    pinctrl-names = "default";
+    pinctrl-0 = <&uart2_pc>;
+};
+/* SD card (MSC0 on PB; upstream-style full override — PRJ008.dtsi's stock
+ * &msc0 node references nonexistent "msc0_4bit" pinctrl group, same class of
+ * upstream dtsi bug as msc1_4bit/sfc1_pc, so &msc0 needs its pinctrl-0 set
+ * here. CD on PB28 (= GPIO 60) per upstream goat_prj008.dts */
+&msc0 {
+    status = "okay";
+    pinctrl-names = "default";
+    pinctrl-0 = <&msc0_pb>;
+    max-frequency = <25000000>;
+    voltage-ranges = <1800 3300>;
+    bus-width = <4>;
+    cd-inverted;
+    ingenic,cd-gpios = <&gpb 28 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
+    ingenic,wp-gpios = <0>;
+    ingenic,rst-gpios = <0>;
+};
+
+/* PRJ008.dtsi's &msc1 node references pinctrl group "msc1_4bit", which does
+ * not exist in PRJ008-pinctrl.dtsi (only msc1_pa/pb/pc are defined). Upstream
+ * boards override it; we do the same so dtc resolves the phandle. WiFi on
+ * this camera is USB (AIC8800D80), so the SDIO host stays disabled. */
+&msc1 {
+    pinctrl-0 = <&msc1_pc>;
+};
+
+/* SPI NOR 32MB on sfc0; sfc1 also carries a broken "sfc1_pc" pinctrl
+ * reference in PRJ008.dtsi (only sfc1_pc1/sfc1_pc2 exist) — dtc validates
+ * phandles even on disabled nodes, so mirror upstream goat_prj008.dts and
+ * repoint pinctrl-0 at sfc1_pc1 */
+&sfc0 {
+    status = "okay";
+    pinctrl-0 = <&sfc0_pa>;
+};
+
+&sfc1 {
+    status = "disabled";
+    pinctrl-0 = <&sfc1_pc1>;
+};
+
