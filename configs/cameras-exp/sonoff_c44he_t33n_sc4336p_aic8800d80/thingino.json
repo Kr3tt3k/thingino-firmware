@@ -1,0 +1,14 @@
+{
+  "gpio": {
+    "button_reset": 73,
+    "led_b": 10,
+    "ir850": 19,
+    "ircut": "66 67",
+    "sensor_2": 20,
+    "speaker": 63,
+    "wlan": [
+      { "pin": 71, "active_low": true }
+    ]
+  },
+  "notes": "Sonoff CAM Outdoor DUO (CAM-C44HE), stock fw v1.0.4-20260730. GPIO map from stock-fw analysis, UNVERIFIED on hardware. Cam1: IR-en 19, LED r/b 21/22, IR-cut 66/67. Cam2: IR-en 59, IR-cut 61/62 (collides with Zigbee UART2 PB29/30 per stock DT - verify). Sensor reset shared GPIO20 (PA20). IR LED brightness via PWM0/PWM3 (period 45455ns) - not wired yet. WiFi AIC8800D80 on USB; Zigbee NCP on /dev/ttyS2 not supported. PTZ motor driver MS32008N1 on unknown I2C bus/addr - not wired yet."
+}
