@@ -621,6 +621,8 @@ else ifeq ($(SOC_MODEL),c100)
 	UBOOT_VARIANT_FRAGMENT := $(BR2_EXTERNAL)/configs/uboot/variants/c100.config
 else ifeq ($(SOC_MODEL),t32nq)
 	UBOOT_VARIANT_FRAGMENT := $(BR2_EXTERNAL)/configs/uboot/variants/t32nq.config
+else ifeq ($(SOC_MODEL),t33n)
+	UBOOT_VARIANT_FRAGMENT := $(BR2_EXTERNAL)/configs/uboot/variants/t33n.config
 endif
 
 # NAND keeps the U-Boot env in a UBI volume, NOT a raw flash offset, so it needs
