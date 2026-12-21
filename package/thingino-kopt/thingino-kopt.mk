@@ -417,6 +417,9 @@ endif
 ################ THERMAL #########################
 ifeq ($(BR2_PACKAGE_THINGINO_KOPT_THERMAL),y)
 define THINGINO_KOPT_LINUX_CONFIG_FIXUPS_THERMAL
+	$(call KCONFIG_ENABLE_OPT,CONFIG_IIO)
+	$(call KCONFIG_ENABLE_OPT,CONFIG_INGENIC_SADC)
+	$(call KCONFIG_ENABLE_OPT,CONFIG_HWMON)
 	$(call KCONFIG_ENABLE_OPT,CONFIG_THERMAL)
 	$(call KCONFIG_ENABLE_OPT,CONFIG_THERMAL_OF)
 	$(call KCONFIG_ENABLE_OPT,CONFIG_THERMAL_HWMON)
@@ -821,6 +824,19 @@ endif
 # injected into the device tree by inject-kernel-dt.sh. The filter keeps the
 # other media classes (TV, radio, SDR, platform and bus drivers: a few hundred
 # modules and 0.7 MB of rootfs) at their off state.
+# sensors that share a kernel driver with a sibling chip: model = driver
+V4L2_DRIVER_sc3338 = sc3336
+V4L2_DRIVER_imx307 = imx290
+V4L2_DRIVER_imx327 = imx290
+# the unit of those drivers' gain control, in 0.01 dB (the shim reads Q10 otherwise)
+V4L2_GAIN_DB_imx307 = 30
+V4L2_GAIN_DB_imx327 = 30
+# 12-bit frames with the 12 optical black lines ahead of the image, in the CSI mode the ISP names SONY
+V4L2_SHIM_imx307 = mbus_code=12306 mipi_sony=1 mipi_ob=12
+V4L2_SHIM_imx327 = $(V4L2_SHIM_imx307)
+# The jxh63p vendor driver turns the CSI adaptive settle time off; with it on the VIC counts a line and frame size error on every frame
+V4L2_SHIM_jxh63p = mipi_settle_adapt=0
+
 ifeq ($(BR2_SENSOR_1_V4L2),y)
 define THINGINO_KOPT_LINUX_CONFIG_FIXUPS_V4L2_SENSOR
 	$(call KCONFIG_ENABLE_OPT,CONFIG_MEDIA_SUPPORT)
@@ -837,7 +853,7 @@ define THINGINO_KOPT_LINUX_CONFIG_FIXUPS_V4L2_SENSOR
 	$(call KCONFIG_ENABLE_OPT,CONFIG_MEDIA_CONTROLLER)
 	$(call KCONFIG_ENABLE_OPT,CONFIG_VIDEO_V4L2_SUBDEV_API)
 	$(call KCONFIG_ENABLE_OPT,CONFIG_VIDEO_CAMERA_SENSOR)
-	$(call KCONFIG_SET_OPT,CONFIG_VIDEO_$(call UPPERCASE,$(SENSOR_1_MODEL)),m)
+	$(call KCONFIG_SET_OPT,CONFIG_VIDEO_$(call UPPERCASE,$(or $(V4L2_DRIVER_$(SENSOR_1_MODEL)),$(SENSOR_1_MODEL))),m)
 	$(if $(BR2_SENSOR_2_V4L2),$(call KCONFIG_SET_OPT,CONFIG_VIDEO_$(call UPPERCASE,$(patsubst %s1,%,$(SENSOR_2_MODEL))),m))
 endef
 endif

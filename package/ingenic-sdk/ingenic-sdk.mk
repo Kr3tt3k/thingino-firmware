@@ -1,7 +1,7 @@
 INGENIC_SDK_SITE_METHOD = git
 INGENIC_SDK_SITE = https://github.com/thingino/ingenic-sdk
 INGENIC_SDK_SITE_BRANCH = main
-INGENIC_SDK_VERSION = 7124fe888ffbf008d2d7b3e045bd7465e50e8a81
+INGENIC_SDK_VERSION = 63d460763c2abd503f6ccebe58763a54f855b013
 
 INGENIC_SDK_LICENSE = GPL-2.0+
 INGENIC_SDK_LICENSE_FILES = LICENSE
@@ -324,8 +324,10 @@ define GENERATE_MODULE_LOADER
 		echo "jz-aes" >> $(TARGET_DIR)/etc/modules.d/05-jz-aes; \
 	fi
 
-	if [ "$(BR2_SENSOR_1_V4L2)" = "y" ]; then \
-		printf '%s\nsensor_v4l2_%s%s\n' "$(SENSOR_1_MODEL)" "$(SOC_FAMILY)" "$(if $(filter shvflip=%,$(SENSOR_1_PARAMS)), $(filter shvflip=%,$(SENSOR_1_PARAMS)))" > $(TARGET_DIR)/etc/modules.d/30-sensor; \
+	if [ "$(BR2_SENSOR_1_V4L2)" = "y" ] && [ "$(INGENIC_SDK_ISP)" = "y" ]; then \
+		printf '%s\nsensor_v4l2_%s%s%s\n' "$(or $(V4L2_DRIVER_$(SENSOR_1_MODEL)),$(SENSOR_1_MODEL))" "$(SOC_FAMILY)" "$(if $(filter shvflip=%,$(SENSOR_1_PARAMS)), $(filter shvflip=%,$(SENSOR_1_PARAMS)))" "$(if $(V4L2_DRIVER_$(SENSOR_1_MODEL)), sensor=$(SENSOR_1_MODEL))$(if $(V4L2_GAIN_DB_$(SENSOR_1_MODEL)), gain_db=$(V4L2_GAIN_DB_$(SENSOR_1_MODEL)))$(if $(V4L2_SHIM_$(SENSOR_1_MODEL)), $(V4L2_SHIM_$(SENSOR_1_MODEL)))" > $(TARGET_DIR)/etc/modules.d/30-sensor; \
+	elif [ "$(BR2_SENSOR_1_V4L2)" = "y" ]; then \
+		echo "$(or $(V4L2_DRIVER_$(SENSOR_1_MODEL)),$(SENSOR_1_MODEL))" > $(TARGET_DIR)/etc/modules.d/30-sensor; \
 	elif [ -n "$(SENSOR_1_MODEL)" ] && [ "$(SENSOR_1_MODEL)" != "none" ]; then \
 		if [ -n "$(SENSOR_2_MODEL)" ] && [ "$(SENSOR_2_MODEL)" != "none" ]; then \
 			echo "sensor_$(SENSOR_1_MODEL)_$(SOC_FAMILY) $(SENSOR_1_PARAMS)" > $(TARGET_DIR)/etc/modules.d/30-sensor_1; \
