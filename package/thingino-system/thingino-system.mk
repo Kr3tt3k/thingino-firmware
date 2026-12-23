@@ -72,9 +72,11 @@ define THINGINO_SYSTEM_INSTALL_TARGET_CMDS
 		fi; \
 	fi
 
-	if [ "$(BR2_THINGINO_SDCARD)" = "y" ]; then \
+	if [ "$(BR2_THINGINO_SDCARD)" = "y" ] || [ "$(BR2_THINGINO_DEV_DASHCAM)" = "y" ]; then \
 		$(INSTALL) -D -m 0755 $(THINGINO_SYSTEM_PKGDIR)/files/formatsd \
 			$(TARGET_DIR)/usr/sbin/formatsd; \
+	fi
+	if [ "$(BR2_THINGINO_SDCARD)" = "y" ]; then \
 		$(INSTALL) -D -m 0755 $(THINGINO_SYSTEM_PKGDIR)/files/envfromcard \
 			$(TARGET_DIR)/usr/sbin/envfromcard; \
 	fi
@@ -139,6 +141,23 @@ define THINGINO_SYSTEM_INSTALL_TARGET_CMDS
 		if [ "$(BR2_PACKAGE_THINGINO_SYSTEM_SENSOR_UTILS)" = "y" ]; then \
 			$(INSTALL) -D -m 0755 $(THINGINO_SYSTEM_PKGDIR)/files/ingenic/sensor \
 				$(TARGET_DIR)/usr/sbin/sensor; \
+		fi; \
+	fi
+	if [ "$(BR2_PACKAGE_THINGINO_SYSTEM_NOVATEK)" = "y" ]; then \
+		$(INSTALL) -D -m 0755 $(THINGINO_SYSTEM_PKGDIR)/files/novatek/soc \
+			$(TARGET_DIR)/usr/sbin/soc; \
+		$(SED) 's/@SOC_MODEL@/$(SOC_MODEL)/' $(TARGET_DIR)/usr/sbin/soc; \
+		$(INSTALL) -D -m 0644 $(THINGINO_SYSTEM_PKGDIR)/files/novatek/lib-serial-mac \
+			$(TARGET_DIR)/etc/init.d/lib-serial-mac; \
+		if [ "$(BR2_PACKAGE_THINGINO_KOPT_USB_MASS_STORAGE)" = "y" ]; then \
+			mkdir -p $(TARGET_DIR)/etc/modules.d; \
+			printf '%s\n' ehci-hcd usb-storage > $(TARGET_DIR)/etc/modules.d/30-storage; \
+		fi; \
+		if [ "$(BR2_PACKAGE_NOVATEK_UBOOT_BOOT_SD)" = "y" ]; then \
+			$(INSTALL) -D -m 0755 $(THINGINO_SYSTEM_PKGDIR)/files/novatek/S02growroot \
+				$(TARGET_DIR)/etc/init.d/S02growroot; \
+			$(INSTALL) -D -m 0755 $(THINGINO_SYSTEM_PKGDIR)/files/novatek/S03nandimport \
+				$(TARGET_DIR)/etc/init.d/S03nandimport; \
 		fi; \
 	fi
 	if [ "$(BR2_PACKAGE_THINGINO_SYSTEM_SIGMASTAR)" = "y" ]; then \

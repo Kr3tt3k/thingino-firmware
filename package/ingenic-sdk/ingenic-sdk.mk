@@ -1,7 +1,7 @@
 INGENIC_SDK_SITE_METHOD = git
 INGENIC_SDK_SITE = https://github.com/thingino/ingenic-sdk
 INGENIC_SDK_SITE_BRANCH = main
-INGENIC_SDK_VERSION = 63d460763c2abd503f6ccebe58763a54f855b013
+INGENIC_SDK_VERSION = 3d3669fe9656c57549cc4bdd313d10241a5acb4f
 
 INGENIC_SDK_LICENSE = GPL-2.0+
 INGENIC_SDK_LICENSE_FILES = LICENSE
@@ -385,6 +385,9 @@ define GENERATE_MODULE_LOADER_7X
 		else \
 			echo "soc-vpu-$(SOC_FAMILY)" > $(TARGET_DIR)/etc/modules.d/10-vpu; \
 			echo "ipu-$(SOC_FAMILY)" > $(TARGET_DIR)/etc/modules.d/12-ipu; \
+			if [ "$(SOC_FAMILY)" = "t32" ] || [ "$(SOC_FAMILY)" = "t33" ]; then \
+				echo "i2d" > $(TARGET_DIR)/etc/modules.d/12-i2d; \
+			fi; \
 		fi; \
 	fi
 endef

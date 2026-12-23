@@ -72,6 +72,7 @@ menuconfig BR2_THINGINO_SYSTEM_PACKAGES
 	# package/thingino-system/Config.<vendor>.in.
 	select BR2_THINGINO_SYSTEM_PACKAGES_INGENIC if BR2_SOC_VENDOR_INGENIC
 	select BR2_THINGINO_SYSTEM_PACKAGES_SIGMASTAR if BR2_SOC_VENDOR_SIGMASTAR
+	select BR2_THINGINO_SYSTEM_PACKAGES_NOVATEK if BR2_SOC_VENDOR_NOVATEK
 	select BR2_PACKAGE_THINGINO_CORE
 	select BR2_PACKAGE_THINGINO_JCT
 	select BR2_PACKAGE_THINGINO_KOPT
@@ -119,6 +120,9 @@ source "$BR2_EXTERNAL_THINGINO_PATH/package/ingenic-pwm/Config.in"
 source "$BR2_EXTERNAL_THINGINO_PATH/package/ingenic-sdk/Config.in"
 source "$BR2_EXTERNAL_THINGINO_PATH/package/ingenic-system-libs-neo/Config.in"
 source "$BR2_EXTERNAL_THINGINO_PATH/package/ingenic-uclibc/Config.in"
+source "$BR2_EXTERNAL_THINGINO_PATH/package/novatek-uboot/Config.in"
+source "$BR2_EXTERNAL_THINGINO_PATH/package/novatek-lib/Config.in"
+source "$BR2_EXTERNAL_THINGINO_PATH/package/novatek-sdk/Config.in"
 source "$BR2_EXTERNAL_THINGINO_PATH/package/libaudioprocess-neo/Config.in"
 source "$BR2_EXTERNAL_THINGINO_PATH/package/esp-microspeech-features/Config.in"
 source "$BR2_EXTERNAL_THINGINO_PATH/package/logcat/Config.in"
@@ -171,6 +175,7 @@ source "$BR2_EXTERNAL_THINGINO_PATH/package/thingino-secureboop/Config.in"
 source "$BR2_EXTERNAL_THINGINO_PATH/package/thingino-system/Config.in"
 source "$BR2_EXTERNAL_THINGINO_PATH/package/thingino-system/Config.ingenic.in"
 source "$BR2_EXTERNAL_THINGINO_PATH/package/thingino-system/Config.sigmastar.in"
+source "$BR2_EXTERNAL_THINGINO_PATH/package/thingino-system/Config.novatek.in"
 source "$BR2_EXTERNAL_THINGINO_PATH/package/thingino-sysupgrade/Config.in"
 source "$BR2_EXTERNAL_THINGINO_PATH/package/thingino-uboot/Config.in"
 source "$BR2_EXTERNAL_THINGINO_PATH/package/thingino-ubus/Config.in"

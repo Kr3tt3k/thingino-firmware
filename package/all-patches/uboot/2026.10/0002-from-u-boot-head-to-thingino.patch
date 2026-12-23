@@ -433,21 +433,22 @@ index 6edf740a9c..f97c1f5fc6 100644
  M:	Ezequiel Garcia <ezequiel@collabora.com>
  S:	Maintained
 diff --git a/Makefile b/Makefile
-index 02998e1393..b4c3588ad6 100644
+index 02998e1393..f8b41fea90 100644
 --- a/Makefile
 +++ b/Makefile
-@@ -1359,7 +1359,13 @@ quiet_cmd_pad_cat = CAT     $@
+@@ -1359,7 +1359,14 @@ quiet_cmd_pad_cat = CAT     $@
  cmd_pad_cat = $(cmd_objcopy) && $(append) || { rm -f $@; false; }
  
  quiet_cmd_lzma = LZMA    $@
 -cmd_lzma = lzma -c -z -k -9 $< > $@
-+# Use lzma-utils preset -3: it writes the *known* uncompressed size in
-+# the .lzma header (U-Boot's LzmaTools rejects xz's "unknown size"
-+# streams) and uses only a 512 KiB dictionary, so the SPL LZMA
-+# decoder's malloc(dictSize) stays small. -3 is within 0.01x of -9's
-+# ratio for a U-Boot-sized image. (Plain 'lzma -9' would declare a
-+# 64 MiB dict and OOM the SPL heap.)
++# SPL unpacks straight to the load address and only allocates the
++# probability table, whose size depends on lc + lp: keep the sum at 3.
++ifdef CONFIG_LZMA_MIPS_PAYLOAD
++cmd_lzma = $(XZ) --format=lzma \
++	--lzma1=preset=9e,dict=1MiB,lc=1,lp=2,pb=2 -c $< > $@
++else
 +cmd_lzma = lzma -c -z -k -3 $< > $@
++endif
  
  cfg: u-boot.cfg
  
@@ -13039,7 +13040,7 @@ index 4949b17bd5..0c53761660 100644
 +}
 diff --git a/arch/mips/mach-xburst/Kconfig b/arch/mips/mach-xburst/Kconfig
 new file mode 100644
-index 0000000000..9105f08a10
+index 0000000000..9b5c57650f
 --- /dev/null
 +++ b/arch/mips/mach-xburst/Kconfig
 @@ -0,0 +1,528 @@
@@ -13101,7 +13102,7 @@ index 0000000000..9105f08a10
 +	select SUPPORT_LITTLE_ENDIAN
 +	select SUPPORTS_CPU_MIPS32_R1
 +	select SUPPORTS_CPU_MIPS32_R2
-+	select SYS_CACHE_SHIFT_5
++	select SYS_CACHE_SHIFT_6
 +	select SYS_MIPS_CACHE_INIT_RAM_LOAD
 +	select MIPS_L2_CACHE
 +	select BINMAN
@@ -13241,7 +13242,7 @@ index 0000000000..9105f08a10
 +	select SUPPORT_LITTLE_ENDIAN
 +	select SUPPORTS_CPU_MIPS32_R1
 +	select SUPPORTS_CPU_MIPS32_R2
-+	select SYS_CACHE_SHIFT_5
++	select SYS_CACHE_SHIFT_6
 +	select SYS_MIPS_CACHE_INIT_RAM_LOAD
 +	select MIPS_L2_CACHE
 +	select BINMAN
@@ -13257,7 +13258,7 @@ index 0000000000..9105f08a10
 +	select SUPPORT_LITTLE_ENDIAN
 +	select SUPPORTS_CPU_MIPS32_R1
 +	select SUPPORTS_CPU_MIPS32_R2
-+	select SYS_CACHE_SHIFT_5
++	select SYS_CACHE_SHIFT_6
 +	select SYS_MIPS_CACHE_INIT_RAM_LOAD
 +	select MIPS_L2_CACHE
 +	select BINMAN
@@ -14017,10 +14018,10 @@ index 0000000000..537ecfec5c
 +}
 diff --git a/arch/mips/mach-xburst/a1/soc.c b/arch/mips/mach-xburst/a1/soc.c
 new file mode 100644
-index 0000000000..b8ee8c390b
+index 0000000000..50793e9582
 --- /dev/null
 +++ b/arch/mips/mach-xburst/a1/soc.c
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,136 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * Ingenic A1 SoC SPL bring-up (XBurst2)
@@ -14041,6 +14042,7 @@ index 0000000000..b8ee8c390b
 +#include <asm/sections.h>
 +#include <linux/string.h>
 +#include <mach/a1.h>
++#include <mach/a1-variant.h>
 +
 +DECLARE_GLOBAL_DATA_PTR;
 +
@@ -14114,6 +14116,11 @@ index 0000000000..b8ee8c390b
 +
 +	/* Switch printf to the DM console for the rest of SPL. */
 +	preloader_console_init();
++
++	/* The DDR driver decides this before there is a console */
++	if (!a1_ddr_804m_ok(a1_variant()))
++		printf("DDR: no 804 MHz settings for A1 variant %04x, running at 552 MHz\n",
++		       a1_variant());
 +
 +	/*
 +	 * Bring up the SFC0 clock for the SPI driver: needed by the NOR
@@ -15022,6 +15029,44 @@ index 0000000000..6aa748014d
 +	eth_env_set_enetaddr("ethaddr", mac);
 +	return 0;
 +}
+diff --git a/arch/mips/mach-xburst/include/mach/a1-variant.h b/arch/mips/mach-xburst/include/mach/a1-variant.h
+new file mode 100644
+index 0000000000..851576f0ea
+--- /dev/null
++++ b/arch/mips/mach-xburst/include/mach/a1-variant.h
+@@ -0,0 +1,32 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * Ingenic A1 variants, as named in the eFUSE
++ */
++
++#ifndef __MACH_A1_VARIANT_H__
++#define __MACH_A1_VARIANT_H__
++
++#include <asm/io.h>
++#include <linux/types.h>
++
++#define A1_EFUSE_VARIANT	0xb3540250
++
++#define A1_VARIANT_A1N		0x1111
++#define A1_VARIANT_A1L		0x3333
++
++/* 0 on a chip without a variant in its eFUSE */
++static inline u32 a1_variant(void)
++{
++	return readl((void __iomem *)A1_EFUSE_VARIANT) >> 16;
++}
++
++/*
++ * The DDR table is the A1N's, 804 MHz. Ingenic runs the A1L at that clock too,
++ * but the A1NT and A1X at 700 MHz.
++ */
++static inline bool a1_ddr_804m_ok(u32 variant)
++{
++	return variant == A1_VARIANT_A1N || variant == A1_VARIANT_A1L;
++}
++
++#endif /* __MACH_A1_VARIANT_H__ */
 diff --git a/arch/mips/mach-xburst/include/mach/a1.h b/arch/mips/mach-xburst/include/mach/a1.h
 new file mode 100644
 index 0000000000..2c3d96b81c
@@ -23349,10 +23394,10 @@ index 0000000000..d136f39594
 +}
 diff --git a/arch/mips/mach-xburst/t30/soc.c b/arch/mips/mach-xburst/t30/soc.c
 new file mode 100644
-index 0000000000..c314078738
+index 0000000000..7f05da00d6
 --- /dev/null
 +++ b/arch/mips/mach-xburst/t30/soc.c
-@@ -0,0 +1,272 @@
+@@ -0,0 +1,296 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * Ingenic T30 SoC SPL bring-up
@@ -23369,21 +23414,20 @@ index 0000000000..c314078738
 + * and its stale reset tags corrupt cached DRAM fetches. The SPL handles this
 + * the same proven way the old single-stage SPL did, only simpler now that it is
 + * DRAM-resident:
-+ *   - board_init_f switches K0 to cacheable write-through as its first act, so
-+ *     reads are cached (the board_init_r LZMA decompress stays fast) but every
-+ *     store goes straight to DRAM and no dirty line ever evicts into the dead
-+ *     L2. Set before gd/DRAM is touched (no cached-then-uncached gap), and the
-+ *     cached ABI prologue saves are never read back (board_init_f never returns).
-+ *   - before the heavy board_init_r working set, t30_l2_wash() evicts the stale
-+ *     L2: drop L1 (no writeback needed - write-through left nothing dirty), then
-+ *     stream ~4 MB of clean DRAM through L1+L2 so every set/way is refilled.
-+ *     From then on the L2 is an ordinary cache: dirty lines in it are fine,
-+ *     and the index operations of flush_dcache_all() (t30/cache.c), which
-+ *     flush_cache() takes for large ranges, write it back.
++ *   - board_init_f switches K0 to 1 as its first act. On XBurst1 that is not
++ *     a write-through cache but uncached reads and combined writes, so no
++ *     load or store goes through the dead L2. Set before gd/DRAM is touched (no
++ *     cached-then-uncached gap), and the cached ABI prologue saves are never
++ *     read back (board_init_f never returns).
++ *   - t30_l2_wash() then drops L1 (nothing in it is needed), switches K0 to
++ *     write-back and streams ~4 MB of clean DRAM through L1+L2 so every set/way
++ *     is refilled. From then on the L2 is an ordinary cache: dirty lines in it
++ *     are fine, and the index operations of flush_dcache_all() (t30/cache.c),
++ *     which flush_cache() takes for large ranges, write it back. The rest of
++ *     the SPL runs write-back, like that of the other XBurst1 SoCs.
 + *   - the Zeratul falcon loader (XBURST_ZRT_UNPACK_WRITEBACK) relies on that:
 + *     it reads the tag and loads and unpacks the kernel and the ramdisk
-+ *     with K0 write-back, then writes back and invalidates L1 and L2 whole
-+ *     and returns to write-through.
++ *     with K0 write-back, then writes back and invalidates L1 and L2 whole.
 + *   - spl_board_prepare_for_boot() flushes and hands U-Boot proper an uncached
 + *     K0; its start.S re-inits the caches (mips_cache_reset), so it runs cached.
 + *     A falcon boot hands Linux a write-back K0 (K0 = 3) after the same flush.
@@ -23487,22 +23531,24 @@ index 0000000000..c314078738
 +
 +/*
 + * Evict the gen-1 ROM's stale, un-init'd L2 before the heavy board_init_r
-+ * working set. XBurst1 has no L2 invalidate/disable op (and an index
-+ * write-back would write the stale lines to DRAM), but the L2 is an
-+ * ordinary set-associative cache, so evict the stale lines the ordinary way:
-+ *   1. drop L1 with Index-Store-Tag (no writeback - the SPL runs write-through,
-+ *      so nothing is dirty);
-+ *   2. "cache-wash": stream ~4 MB of clean, untouched high DRAM through L1+L2 so
-+ *      every set/way is refilled and the stale reset-tag lines are pushed out.
-+ * After this, cached access to the SPL's working set misses and refills from
-+ * real DRAM instead of false-hitting a stale L2 tag. (Proven on T30 silicon in
-+ * the old single-stage SPL; here it runs once, after DDR is already up and the
-+ * SPL is DRAM-resident, so no to_dram() copy is needed first.)
++ * working set. XBurst1 has no op that drops an L2 line without writing it
++ * back, but the L2 is an ordinary set-associative cache, so evict the stale
++ * lines the ordinary way:
++ *   1. drop L1 with Index-Store-Tag (no writeback - at K0 = 1 no store of the
++ *      SPL went into it). On the T30 every L1 index op also writes back and
++ *      invalidates the L2 set at that index, so this already empties the L2;
++ *   2. "cache-wash": switch K0 to write-back and stream ~4 MB of clean, untouched
++ *      high DRAM through L1+L2 so every set/way is refilled and any stale
++ *      reset-tag line is pushed out. At K0 = 1 the loads would bypass both
++ *      caches and wash nothing.
++ * K0 stays write-back. After this, cached access to the SPL's working set
++ * misses and refills from real DRAM instead of false-hitting a stale L2 tag.
 + */
 +static void t30_l2_wash(void)
 +{
 +	unsigned long a;
 +	unsigned long p = 0x82000000UL, e = 0x82400000UL;
++	unsigned int c0;
 +
 +	__asm__ __volatile__("mtc0 $0, $28, 0");	/* TagLo = 0 */
 +	for (a = 0x80000000UL; a != 0x80008000UL; a += 0x20)
@@ -23511,6 +23557,10 @@ index 0000000000..c314078738
 +				     "cache 0x09, 0(%0);"	/* Index-Store-Tag D */
 +				     ".set pop" : : "r" (a) : "memory");
 +	__asm__ __volatile__("sync");
++
++	__asm__ __volatile__("mfc0 %0, $16, 0" : "=r" (c0));
++	c0 = (c0 & ~7u) | 3u;
++	__asm__ __volatile__("mtc0 %0, $16, 0; ehb" : : "r" (c0));
 +
 +	/*
 +	 * Register-only wash (load to $zero, counter in a register, no stack
@@ -23528,9 +23578,12 @@ index 0000000000..c314078738
 +gd_t gdata __section(".bss");
 +
 +/*
-+ * Called by the SPL framework right before it jumps to U-Boot proper. The
-+ * write-through SPL leaves no dirty lines, but board_init_r decompressed U-Boot
-+ * into DRAM via the cache, so flush it back, then hand off UNCACHED (K0 = 2).
++ * Called by the SPL framework right before it jumps to U-Boot proper.
++ * board_init_r decompressed U-Boot through the write-back caches, so write L1
++ * and L2 back to DRAM, then hand off UNCACHED (K0 = 2).
++ * flush_cache() itself leaves stack lines dirty in L1. jump_to_image() calls
++ * it again, which would write them over the by then uncached stack. So write
++ * both levels back once more, with no store between that and the K0 change.
 + * U-Boot proper's start.S runs mips_cache_reset (CONFIG_MIPS_CACHE_SETUP), which
 + * invalidates the caches and re-enables K0 cachable cleanly - so U-Boot proper
 + * and the kernel still run cached. Entering U-Boot proper cached hangs (it
@@ -23547,6 +23600,7 @@ index 0000000000..c314078738
 + */
 +void spl_board_prepare_for_boot(void)
 +{
++	unsigned long d = 0x80000000UL, l2 = 0x80000000UL;
 +	unsigned int c0;
 +
 +	flush_cache(0x80000000, 0x00c00000);
@@ -23554,7 +23608,22 @@ index 0000000000..c314078738
 +	__asm__ __volatile__("mfc0 %0, $16, 0" : "=r" (c0));
 +	/* K0 = 3 (cachable, write-back) for Linux, 2 (uncached) otherwise */
 +	c0 = (c0 & ~7u) | (zrt_booting_linux() ? 3u : 2u);
-+	__asm__ __volatile__("mtc0 %0, $16, 0; ehb" : : "r" (c0));
++	__asm__ __volatile__(".set push; .set noreorder;"
++		"1: cache 0x01, 0(%0);"		/* Index-Writeback-Inv D */
++		"   addiu %0, %0, 0x20;"
++		"   bne %0, %2, 1b;"
++		"   nop;"
++		"   sync;"
++		"2: cache 0x03, 0(%1);"		/* Index-Writeback-Inv L2 */
++		"   addiu %1, %1, 0x20;"
++		"   bne %1, %3, 2b;"
++		"   nop;"
++		"   sync;"
++		"   mtc0 %4, $16, 0;"
++		"   ehb;"
++		".set pop"
++		: "+&r" (d), "+&r" (l2)
++		: "r" (0x80008000UL), "r" (0x80020000UL), "r" (c0) : "memory");
 +}
 +
 +void board_init_f(ulong dummy)
@@ -23564,11 +23633,11 @@ index 0000000000..c314078738
 +	unsigned int c0;
 +
 +	/*
-+	 * Run the SPL cacheable write-through (Config0.K0 = 1): reads are cached
-+	 * (fast board_init_r LZMA), every store goes straight to DRAM so no dirty
-+	 * line evicts into the gen-1 ROM's dead L2. Set first, before gd or any
-+	 * DRAM write, so the whole SPL is coherent; the cached ABI prologue saves
-+	 * above are never read back (board_init_f does not return).
++	 * Keep loads and stores out of the caches (Config0.K0 = 1: uncached
++	 * reads, combined writes) until t30_l2_wash() has replaced what the gen-1
++	 * ROM left in the L2. Set first, before gd or any DRAM write; the cached
++	 * ABI prologue saves above are never read back (board_init_f does not
++	 * return).
 +	 */
 +	__asm__ __volatile__("mfc0 %0, $16, 0" : "=r" (c0));
 +	c0 = (c0 & ~7u) | 1u;
@@ -23595,8 +23664,8 @@ index 0000000000..c314078738
 +
 +	/*
 +	 * Wash the stale L2 now, before fdtdec/the DM scan/board_init_r read
-+	 * through the cache. Write-through left nothing dirty, so the drop +
-+	 * wash lose no live data.
++	 * through the cache, and run write-back from here on. No store so far
++	 * went into L1, so the drop + wash lose no live data.
 +	 */
 +	t30_l2_wash();
 +
@@ -33547,10 +33616,10 @@ index b3efb3e630..261fd25278 100644
  				       src + overhead, spl_image->size);
 diff --git a/configs/isvp_a1n_msc0_defconfig b/configs/isvp_a1n_msc0_defconfig
 new file mode 100644
-index 0000000000..d6816fa544
+index 0000000000..9d3703685e
 --- /dev/null
 +++ b/configs/isvp_a1n_msc0_defconfig
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,122 @@
 +CONFIG_MIPS=y
 +CONFIG_SKIP_LOWLEVEL_INIT=y
 +CONFIG_SYS_MALLOC_LEN=0x1000000
@@ -33644,6 +33713,7 @@ index 0000000000..d6816fa544
 +CONFIG_SPI_FLASH_XMC=y
 +CONFIG_SPI_FLASH_XTX=y
 +CONFIG_SPI_FLASH_ZBIT=y
++CONFIG_PHY_TI_GENERIC=y
 +CONFIG_DWC_ETH_XGMAC_INGENIC=y
 +CONFIG_PINCTRL=y
 +CONFIG_PINCTRL_INGENIC=y
@@ -33674,10 +33744,10 @@ index 0000000000..d6816fa544
 +CONFIG_SPL_LZMA=y
 diff --git a/configs/isvp_a1n_sfcnor_defconfig b/configs/isvp_a1n_sfcnor_defconfig
 new file mode 100644
-index 0000000000..e19438d839
+index 0000000000..98bf2becae
 --- /dev/null
 +++ b/configs/isvp_a1n_sfcnor_defconfig
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,121 @@
 +CONFIG_MIPS=y
 +CONFIG_SKIP_LOWLEVEL_INIT=y
 +CONFIG_SYS_MALLOC_LEN=0x1000000
@@ -33770,6 +33840,7 @@ index 0000000000..e19438d839
 +CONFIG_SPI_FLASH_XMC=y
 +CONFIG_SPI_FLASH_XTX=y
 +CONFIG_SPI_FLASH_ZBIT=y
++CONFIG_PHY_TI_GENERIC=y
 +CONFIG_DWC_ETH_XGMAC_INGENIC=y
 +CONFIG_PINCTRL=y
 +CONFIG_PINCTRL_INGENIC=y
@@ -33800,10 +33871,10 @@ index 0000000000..e19438d839
 +CONFIG_SPL_LZMA=y
 diff --git a/configs/isvp_a1n_usbboot_defconfig b/configs/isvp_a1n_usbboot_defconfig
 new file mode 100644
-index 0000000000..f4b6ce63d4
+index 0000000000..233a8dcd56
 --- /dev/null
 +++ b/configs/isvp_a1n_usbboot_defconfig
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,117 @@
 +CONFIG_MIPS=y
 +CONFIG_SKIP_LOWLEVEL_INIT=y
 +CONFIG_SYS_MALLOC_LEN=0x1000000
@@ -33890,6 +33961,7 @@ index 0000000000..f4b6ce63d4
 +CONFIG_SPI_FLASH_ZBIT=y
 +# CONFIG_SPI_FLASH_USE_4K_SECTORS is not set
 +CONFIG_MTD_UBI_FASTMAP=y
++CONFIG_PHY_TI_GENERIC=y
 +CONFIG_DWC_ETH_XGMAC_INGENIC=y
 +CONFIG_PINCTRL=y
 +CONFIG_PINCTRL_INGENIC=y
@@ -50579,10 +50651,10 @@ index 0000000000..d024614ab1
 +CONFIG_SPL_LZMA=y
 diff --git a/configs/isvp_t41lq_msc0_defconfig b/configs/isvp_t41lq_msc0_defconfig
 new file mode 100644
-index 0000000000..b53784362a
+index 0000000000..ac014a2541
 --- /dev/null
 +++ b/configs/isvp_t41lq_msc0_defconfig
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,130 @@
 +CONFIG_MIPS=y
 +CONFIG_SKIP_LOWLEVEL_INIT=y
 +CONFIG_SYS_MALLOC_LEN=0x1000000
@@ -50682,6 +50754,7 @@ index 0000000000..b53784362a
 +CONFIG_ETH_DESIGNWARE=y
 +CONFIG_ETH_DESIGNWARE_INGENIC=y
 +CONFIG_PHY_MOTORCOMM=y
++CONFIG_PHY_TI_GENERIC=y
 +CONFIG_PHY=y
 +CONFIG_PINCTRL=y
 +CONFIG_PINCTRL_INGENIC=y
@@ -50714,10 +50787,10 @@ index 0000000000..b53784362a
 +CONFIG_SPL_LZMA=y
 diff --git a/configs/isvp_t41lq_sfcnor_defconfig b/configs/isvp_t41lq_sfcnor_defconfig
 new file mode 100644
-index 0000000000..5c9dc5788a
+index 0000000000..50b0457e40
 --- /dev/null
 +++ b/configs/isvp_t41lq_sfcnor_defconfig
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,130 @@
 +CONFIG_MIPS=y
 +CONFIG_SKIP_LOWLEVEL_INIT=y
 +CONFIG_SYS_MALLOC_LEN=0x1000000
@@ -50817,6 +50890,7 @@ index 0000000000..5c9dc5788a
 +CONFIG_ETH_DESIGNWARE=y
 +CONFIG_ETH_DESIGNWARE_INGENIC=y
 +CONFIG_PHY_MOTORCOMM=y
++CONFIG_PHY_TI_GENERIC=y
 +CONFIG_PHY=y
 +CONFIG_PINCTRL=y
 +CONFIG_PINCTRL_INGENIC=y
@@ -50849,10 +50923,10 @@ index 0000000000..5c9dc5788a
 +CONFIG_SPL_LZMA=y
 diff --git a/configs/isvp_t41lq_usbboot_defconfig b/configs/isvp_t41lq_usbboot_defconfig
 new file mode 100644
-index 0000000000..81abf5db07
+index 0000000000..a4959c2247
 --- /dev/null
 +++ b/configs/isvp_t41lq_usbboot_defconfig
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,126 @@
 +CONFIG_MIPS=y
 +CONFIG_SKIP_LOWLEVEL_INIT=y
 +CONFIG_SYS_MALLOC_LEN=0x1000000
@@ -50948,6 +51022,7 @@ index 0000000000..81abf5db07
 +CONFIG_ETH_DESIGNWARE=y
 +CONFIG_ETH_DESIGNWARE_INGENIC=y
 +CONFIG_PHY_MOTORCOMM=y
++CONFIG_PHY_TI_GENERIC=y
 +CONFIG_PHY=y
 +CONFIG_PINCTRL=y
 +CONFIG_PINCTRL_INGENIC=y
@@ -50980,10 +51055,10 @@ index 0000000000..81abf5db07
 +CONFIG_SPL_LZMA=y
 diff --git a/configs/isvp_t41nq_msc0_defconfig b/configs/isvp_t41nq_msc0_defconfig
 new file mode 100644
-index 0000000000..65f169877c
+index 0000000000..2c7231cddf
 --- /dev/null
 +++ b/configs/isvp_t41nq_msc0_defconfig
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,130 @@
 +CONFIG_MIPS=y
 +CONFIG_SKIP_LOWLEVEL_INIT=y
 +CONFIG_SYS_MALLOC_LEN=0x1000000
@@ -51083,6 +51158,7 @@ index 0000000000..65f169877c
 +CONFIG_ETH_DESIGNWARE=y
 +CONFIG_ETH_DESIGNWARE_INGENIC=y
 +CONFIG_PHY_MOTORCOMM=y
++CONFIG_PHY_TI_GENERIC=y
 +CONFIG_PHY=y
 +CONFIG_PINCTRL=y
 +CONFIG_PINCTRL_INGENIC=y
@@ -51115,10 +51191,10 @@ index 0000000000..65f169877c
 +CONFIG_SPL_LZMA=y
 diff --git a/configs/isvp_t41nq_sfc0_nand_defconfig b/configs/isvp_t41nq_sfc0_nand_defconfig
 new file mode 100644
-index 0000000000..7e0759de90
+index 0000000000..07abf281c6
 --- /dev/null
 +++ b/configs/isvp_t41nq_sfc0_nand_defconfig
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,116 @@
 +CONFIG_MIPS=y
 +CONFIG_SKIP_LOWLEVEL_INIT=y
 +CONFIG_SYS_MALLOC_LEN=0x1000000
@@ -51203,6 +51279,7 @@ index 0000000000..7e0759de90
 +CONFIG_ETH_DESIGNWARE=y
 +CONFIG_ETH_DESIGNWARE_INGENIC=y
 +CONFIG_PHY_MOTORCOMM=y
++CONFIG_PHY_TI_GENERIC=y
 +CONFIG_PHY=y
 +CONFIG_PINCTRL=y
 +CONFIG_PINCTRL_INGENIC=y
@@ -51236,10 +51313,10 @@ index 0000000000..7e0759de90
 +CONFIG_SPL_LZMA=y
 diff --git a/configs/isvp_t41nq_sfcnor_defconfig b/configs/isvp_t41nq_sfcnor_defconfig
 new file mode 100644
-index 0000000000..9c0f7902e4
+index 0000000000..f1294bddab
 --- /dev/null
 +++ b/configs/isvp_t41nq_sfcnor_defconfig
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,130 @@
 +CONFIG_MIPS=y
 +CONFIG_SKIP_LOWLEVEL_INIT=y
 +CONFIG_SYS_MALLOC_LEN=0x1000000
@@ -51339,6 +51416,7 @@ index 0000000000..9c0f7902e4
 +CONFIG_ETH_DESIGNWARE=y
 +CONFIG_ETH_DESIGNWARE_INGENIC=y
 +CONFIG_PHY_MOTORCOMM=y
++CONFIG_PHY_TI_GENERIC=y
 +CONFIG_PHY=y
 +CONFIG_PINCTRL=y
 +CONFIG_PINCTRL_INGENIC=y
@@ -51371,10 +51449,10 @@ index 0000000000..9c0f7902e4
 +CONFIG_SPL_LZMA=y
 diff --git a/configs/isvp_t41nq_usbboot_defconfig b/configs/isvp_t41nq_usbboot_defconfig
 new file mode 100644
-index 0000000000..438ba6f31f
+index 0000000000..d4d3f574af
 --- /dev/null
 +++ b/configs/isvp_t41nq_usbboot_defconfig
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,126 @@
 +CONFIG_MIPS=y
 +CONFIG_SKIP_LOWLEVEL_INIT=y
 +CONFIG_SYS_MALLOC_LEN=0x1000000
@@ -51470,6 +51548,7 @@ index 0000000000..438ba6f31f
 +CONFIG_ETH_DESIGNWARE=y
 +CONFIG_ETH_DESIGNWARE_INGENIC=y
 +CONFIG_PHY_MOTORCOMM=y
++CONFIG_PHY_TI_GENERIC=y
 +CONFIG_PHY=y
 +CONFIG_PINCTRL=y
 +CONFIG_PINCTRL_INGENIC=y
@@ -56231,10 +56310,10 @@ index 0000000000..6847b462d6
 +};
 diff --git a/drivers/clk/ingenic/clk-t32.c b/drivers/clk/ingenic/clk-t32.c
 new file mode 100644
-index 0000000000..eebad3a845
+index 0000000000..ab4dc6a3c2
 --- /dev/null
 +++ b/drivers/clk/ingenic/clk-t32.c
-@@ -0,0 +1,401 @@
+@@ -0,0 +1,416 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * Ingenic T32 CGU (Clock/Power Manager) clock driver.
@@ -56296,25 +56375,42 @@ index 0000000000..eebad3a845
 +#define PLL_ON			BIT(3)
 +#define CDR_DIV_MASK		0xffu
 +
++/*
++ * MSC CDRs. The card clock is the CDR output / 4, as on the T40/T41
++ * (measured on a T32LQ: a 2.8 MB/s read at a 25 MHz CDR, 10.1 MB/s at
++ * 100 MHz), so the CDR runs at 4x the card clock like in the vendor
++ * kernel and the stock U-Boot (0x6010c011). H_FREQ (bit 20) does not
++ * divide; it is set as stock sets it. EXCLK_EN (bit 21) is kept set as
++ * the vendor kernel recommends. TX phase [16:15]: the reset value 01b
++ * makes every SD write fail; the vendor kernel sets 10b (180 degrees).
++ *
++ * Rates the MPLL cannot divide down to (the 100-400 kHz SD
++ * identification clock) come from EXCLK, CDR source 3, as in the
++ * vendor kernel; EXCLK_EN must be set for that source to take effect.
++ */
++#define MSC_CDR_SRC_EXCLK	3
++#define MSC_CDR_EXCLK_EN	BIT(21)
++#define MSC_CDR_H_FREQ		BIT(20)
++#define MSC_CDR_TX_PHASE_MASK	GENMASK(16, 15)
++#define MSC_CDR_TX_PHASE_180	(2u << 15)
++#define MSC_CARD_DIV		4
++
 +struct t32_clk_desc {
 +	u16 cdr;	/* CPM CDR register offset, 0 = no divider */
 +	u8 ce;		/* clock-change-enable bit in cdr */
 +	u8 busy;	/* divider-busy bit in cdr */
 +	u8 stop;	/* clock-stop bit in cdr */
-+	u8 h_freq;	/* extra /2 bit position (NO_HFREQ = none) */
++	u8 msc;		/* MSC CDR, see MSC_CDR_* */
 +	u16 gate_reg;	/* CLKGR0/CLKGR1 offset, NO_GATE = no gate */
 +	u8 gate_bit;	/* gate bit (set = clock disabled) */
 +	u8 exact;	/* rate must divide exactly; may retarget the source */
 +};
 +
 +#define NO_GATE  0xffff
-+#define NO_HFREQ 0xff
 +
 +/*
 + * Leaf clocks U-Boot's drivers reference by the canonical binding ID.
-+ * All T32 CDRs use ce/busy/stop = 29/28/27. MSC0 and MSC1 carry an
-+ * additional H_FREQ /2 bit at position 20 of the CDR, used to reach
-+ * the sub-MHz card clock the SDHCI core wants for SD init. Gate bits
++ * All T32 CDRs use ce/busy/stop = 29/28/27. Gate bits
 + * (set = disabled): CLKGR0 - SFC0 17, MSC0 3, MSC1 4, OTG 2, UART0
 + * 11, UART1 12, TCU 26; CLKGR1 - GMAC 0, OST 7.
 + */
@@ -56328,19 +56424,19 @@ index 0000000000..eebad3a845
 +	 * other XBurst1 parts, T32 stock parks CIM on MPLL, not VPLL.
 +	 * Parents only; rates stay the OS's business.
 +	 */
-+	[T32_CLK_VPU]  = { CPM_HELIXCDR, 29, 28, 27, NO_HFREQ, NO_GATE, 0 },
-+	[T32_CLK_ISP]  = { CPM_ISPMCDR, 29, 28, 27, NO_HFREQ, NO_GATE, 0 },
-+	[T32_CLK_CIM]  = { CPM_CIMCDR, 29, 28, 27, NO_HFREQ, NO_GATE, 0 },
-+	[T32_CLK_SFC]   = { CPM_SFC0CDR, 29, 28, 27, NO_HFREQ, CPM_CLKGR0, 17 },
-+	[T32_CLK_MSC0]  = { CPM_MSC0CDR, 29, 28, 27, 20,       CPM_CLKGR0, 3 },
-+	[T32_CLK_MSC1]  = { CPM_MSC1CDR, 29, 28, 27, 20,       CPM_CLKGR0, 4 },
++	[T32_CLK_VPU]  = { CPM_HELIXCDR, 29, 28, 27, 0, NO_GATE, 0 },
++	[T32_CLK_ISP]  = { CPM_ISPMCDR, 29, 28, 27, 0, NO_GATE, 0 },
++	[T32_CLK_CIM]  = { CPM_CIMCDR, 29, 28, 27, 0, NO_GATE, 0 },
++	[T32_CLK_SFC]   = { CPM_SFC0CDR, 29, 28, 27, 0, CPM_CLKGR0, 17 },
++	[T32_CLK_MSC0]  = { CPM_MSC0CDR, 29, 28, 27, 1, CPM_CLKGR0, 3 },
++	[T32_CLK_MSC1]  = { CPM_MSC1CDR, 29, 28, 27, 1, CPM_CLKGR0, 4 },
 +	/* GMAC feeds the RMII PHY 50 MHz ref: exact division required. */
-+	[T32_CLK_GMAC]  = { CPM_MACCDR,  29, 28, 27, NO_HFREQ, CPM_CLKGR1, 0, 1 },
-+	[T32_CLK_UART0] = { 0, 0, 0, 0, NO_HFREQ, CPM_CLKGR0, 11 },
-+	[T32_CLK_UART1] = { 0, 0, 0, 0, NO_HFREQ, CPM_CLKGR0, 12 },
-+	[T32_CLK_OTG]   = { 0, 0, 0, 0, NO_HFREQ, CPM_CLKGR0, 2 },
-+	[T32_CLK_TCU]   = { 0, 0, 0, 0, NO_HFREQ, CPM_CLKGR0, 26 },
-+	[T32_CLK_OST]   = { 0, 0, 0, 0, NO_HFREQ, CPM_CLKGR1, 7 },
++	[T32_CLK_GMAC]  = { CPM_MACCDR,  29, 28, 27, 0, CPM_CLKGR1, 0, 1 },
++	[T32_CLK_UART0] = { 0, 0, 0, 0, 0, CPM_CLKGR0, 11 },
++	[T32_CLK_UART1] = { 0, 0, 0, 0, 0, CPM_CLKGR0, 12 },
++	[T32_CLK_OTG]   = { 0, 0, 0, 0, 0, CPM_CLKGR0, 2 },
++	[T32_CLK_TCU]   = { 0, 0, 0, 0, 0, CPM_CLKGR0, 26 },
++	[T32_CLK_OST]   = { 0, 0, 0, 0, 0, CPM_CLKGR1, 7 },
 +};
 +
 +struct t32_cgu_priv {
@@ -56419,9 +56515,13 @@ index 0000000000..eebad3a845
 +		return EXT_RATE;
 +
 +	cdr_val = cpm_r(p, d->cdr);
-+	rate = t32_parent_rate(p, d->cdr) / ((cdr_val & CDR_DIV_MASK) + 1);
-+	if (d->h_freq != NO_HFREQ && (cdr_val & BIT(d->h_freq)))
-+		rate /= 2;
++	if (d->msc && (cdr_val >> CDR_SRC_SHIFT) == MSC_CDR_SRC_EXCLK)
++		rate = EXT_RATE;
++	else
++		rate = t32_parent_rate(p, d->cdr);
++	rate /= (cdr_val & CDR_DIV_MASK) + 1;
++	if (d->msc)
++		rate /= MSC_CARD_DIV;
 +	return rate;
 +}
 +
@@ -56451,7 +56551,6 @@ index 0000000000..eebad3a845
 +	const struct t32_clk_desc *d;
 +	ulong parent;
 +	u32 src, div, v;
-+	bool use_hfreq = false;
 +
 +	if (clk->id >= T32_CLK_COUNT)
 +		return -EINVAL;
@@ -56459,6 +56558,8 @@ index 0000000000..eebad3a845
 +	d = &t32_clks[clk->id];
 +	if (!d->cdr || !rate)
 +		return -ENOSYS;
++	if (d->msc)
++		rate *= MSC_CARD_DIV;
 +
 +	src = CDR_SRC_MPLL;
 +	parent = t32_src_rate(p, src);
@@ -56486,17 +56587,10 @@ index 0000000000..eebad3a845
 +	if (!div)
 +		div = 1;
 +
-+	/*
-+	 * The 8-bit CDR field tops out at 256. When the requested rate
-+	 * needs a deeper divisor and the clock supports the H_FREQ /2
-+	 * bit (MSC0/MSC1), use it to halve the effective rate after
-+	 * the divider; this extends the reachable range to 512.
-+	 */
-+	if (div > 256 && d->h_freq != NO_HFREQ) {
-+		div = DIV_ROUND_CLOSEST(parent, rate * 2);
-+		if (!div)
-+			div = 1;
-+		use_hfreq = true;
++	if (div > 256 && d->msc) {
++		src = MSC_CDR_SRC_EXCLK;
++		parent = EXT_RATE;
++		div = DIV_ROUND_CLOSEST(parent, rate);
 +	}
 +	if (div > 256)
 +		div = 256;
@@ -56507,18 +56601,18 @@ index 0000000000..eebad3a845
 +
 +	v = cpm_r(p, d->cdr);
 +	v &= ~(CDR_SRC_MASK | BIT(d->stop) | BIT(d->busy) | CDR_DIV_MASK);
-+	if (d->h_freq != NO_HFREQ)
-+		v &= ~BIT(d->h_freq);
++	if (d->msc) {
++		v &= ~MSC_CDR_TX_PHASE_MASK;
++		v |= MSC_CDR_EXCLK_EN | MSC_CDR_H_FREQ | MSC_CDR_TX_PHASE_180;
++	}
 +	v |= (src << CDR_SRC_SHIFT) | BIT(d->ce) | (div - 1);
-+	if (use_hfreq)
-+		v |= BIT(d->h_freq);
 +	cpm_w(p, d->cdr, v);
 +
 +	while (cpm_r(p, d->cdr) & BIT(d->busy))
 +		;
 +	/* CE stays set - clearing it kills the clock on real silicon. */
 +
-+	return use_hfreq ? parent / div / 2 : parent / div;
++	return parent / div / (d->msc ? MSC_CARD_DIV : 1);
 +}
 +
 +static int t32_clk_set_parent(struct clk *clk, struct clk *parent)
@@ -56638,10 +56732,10 @@ index 0000000000..eebad3a845
 +};
 diff --git a/drivers/clk/ingenic/clk-t33.c b/drivers/clk/ingenic/clk-t33.c
 new file mode 100644
-index 0000000000..7654567ac9
+index 0000000000..4511ef2b87
 --- /dev/null
 +++ b/drivers/clk/ingenic/clk-t33.c
-@@ -0,0 +1,263 @@
+@@ -0,0 +1,301 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * Ingenic T33 CGU (Clock/Power Manager) clock driver.
@@ -56693,6 +56787,27 @@ index 0000000000..7654567ac9
 +#define CDR_SRC_MASK		(3u << CDR_SRC_SHIFT)
 +#define CDR_SRC_MPLL		(1u << CDR_SRC_SHIFT)
 +#define CDR_DIV_MASK		0xffu
++
++/*
++ * MSC CDRs, programmed as on the T32 (see clk-t32.c, measured there):
++ * the card clock is the CDR output / 4, so the CDR runs at 4x the card
++ * clock as in the vendor kernel, with H_FREQ (bit 20) and EXCLK_EN
++ * (bit 21) set and the TX phase [16:15] at 10b (180 degrees); the
++ * reset value 01b breaks SD writes on the T32. Rates the MPLL cannot
++ * divide down to (the SD identification clock) come from EXCLK, CDR
++ * source 3, which needs EXCLK_EN.
++ */
++#define MSC_CDR_SRC_EXCLK	(3u << CDR_SRC_SHIFT)
++#define MSC_CDR_EXCLK_EN	BIT(21)
++#define MSC_CDR_H_FREQ		BIT(20)
++#define MSC_CDR_TX_PHASE_MASK	GENMASK(16, 15)
++#define MSC_CDR_TX_PHASE_180	(2u << 15)
++#define MSC_CARD_DIV		4
++
++static bool t33_clk_is_msc(ulong id)
++{
++	return id == T33_CLK_MSC0 || id == T33_CLK_MSC1;
++}
 +
 +struct t33_clk_desc {
 +	u16 cdr;	/* CPM CDR register offset, 0 = no divider */
@@ -56796,6 +56911,11 @@ index 0000000000..7654567ac9
 +	if (!d->cdr)
 +		return EXT_RATE;
 +
++	if (t33_clk_is_msc(clk->id))
++		return ((cpm_r(p, d->cdr) & CDR_SRC_MASK) == MSC_CDR_SRC_EXCLK ?
++			EXT_RATE : t33_parent_rate(p, d->cdr)) /
++		       ((cpm_r(p, d->cdr) & CDR_DIV_MASK) + 1) / MSC_CARD_DIV;
++
 +	return t33_parent_rate(p, d->cdr) /
 +	       ((cpm_r(p, d->cdr) & CDR_DIV_MASK) + 1);
 +}
@@ -56805,7 +56925,7 @@ index 0000000000..7654567ac9
 +	struct t33_cgu_priv *p = dev_get_priv(clk->dev);
 +	const struct t33_clk_desc *d;
 +	ulong parent;
-+	u32 div, v;
++	u32 src = CDR_SRC_MPLL, div, v;
 +
 +	if (clk->id >= T33_CLK_COUNT)
 +		return -EINVAL;
@@ -56813,6 +56933,8 @@ index 0000000000..7654567ac9
 +	d = &t33_clks[clk->id];
 +	if (!d->cdr || !rate)
 +		return -ENOSYS;
++	if (t33_clk_is_msc(clk->id))
++		rate *= MSC_CARD_DIV;
 +
 +	/* Source the leaf clock from MPLL (matches the vendor cgu table). */
 +	parent = pll_rate(p, CPM_CPMPCR);
@@ -56820,18 +56942,28 @@ index 0000000000..7654567ac9
 +	div = DIV_ROUND_CLOSEST(parent, rate);
 +	if (!div)
 +		div = 1;
++	if (div > 256 && t33_clk_is_msc(clk->id)) {
++		src = MSC_CDR_SRC_EXCLK;
++		parent = EXT_RATE;
++		div = DIV_ROUND_CLOSEST(parent, rate);
++	}
 +	if (div > 256)
 +		div = 256;
 +
 +	v = cpm_r(p, d->cdr);
 +	v &= ~(CDR_SRC_MASK | BIT(d->stop) | BIT(d->busy) | CDR_DIV_MASK);
-+	v |= CDR_SRC_MPLL | BIT(d->ce) | (div - 1);
++	v |= src | BIT(d->ce) | (div - 1);
++	if (t33_clk_is_msc(clk->id)) {
++		v &= ~MSC_CDR_TX_PHASE_MASK;
++		v |= MSC_CDR_EXCLK_EN | MSC_CDR_H_FREQ | MSC_CDR_TX_PHASE_180;
++	}
 +	cpm_w(p, d->cdr, v);
 +
 +	while (cpm_r(p, d->cdr) & BIT(d->busy))
 +		;
 +
-+	return parent / div;
++	return parent / div /
++	       (t33_clk_is_msc(clk->id) ? MSC_CARD_DIV : 1);
 +}
 +
 +static int t33_clk_gate(struct clk *clk, bool enable)
@@ -58031,18 +58163,17 @@ index 5130b46f29..17f9636877 100644
  # SDHCI
 diff --git a/drivers/mmc/ingenic_sdhci.c b/drivers/mmc/ingenic_sdhci.c
 new file mode 100644
-index 0000000000..4b8140a3c1
+index 0000000000..a3886b9456
 --- /dev/null
 +++ b/drivers/mmc/ingenic_sdhci.c
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,137 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * Ingenic T-series SDHCI host glue.
 + *
 + * Standard SDHCI v4.20 core, driven entirely through drivers/mmc/sdhci.c.
-+ * Quirks below keep the controller in 3.3 V SD-legacy mode; the MSC0
-+ * bus clock is set via the clk-t32 driver (which knows about MSC's
-+ * H_FREQ /2 bit).
++ * Quirks below keep the controller in 3.3 V SD-legacy mode; the card
++ * clock is set through the SoC clock driver, which programs the MSC CDR.
 + */
 +
 +#include <clk.h>
@@ -58050,10 +58181,43 @@ index 0000000000..4b8140a3c1
 +#include <mapmem.h>
 +#include <mmc.h>
 +#include <sdhci.h>
++#include <linux/bitops.h>
++#include <linux/err.h>
 +
 +struct ingenic_sdhci_plat {
 +	struct mmc_config cfg;
 +	struct mmc mmc;
++	struct clk clk;
++};
++
++/*
++ * The SDHCI SDCLK divider is not wired on this IP: the card clock comes
++ * only from the MSC CGU divider. On SoCs whose clock driver can reach
++ * the 100-400 kHz identification rate (INGENIC_SDHCI_CLK_FOLLOWS_IOS),
++ * every clock change goes to the CGU; elsewhere the CGU stays at the
++ * operating rate set at probe, and card init runs at that rate.
++ */
++#define INGENIC_SDHCI_CLK_FOLLOWS_IOS	BIT(0)
++
++/* After sdhci_set_clock(), so the SDHCI internal clock is on again. */
++static int ingenic_sdhci_set_ios_post(struct sdhci_host *host)
++{
++	struct mmc *mmc = host->mmc;
++	struct ingenic_sdhci_plat *plat = dev_get_plat(mmc->dev);
++	ulong rate;
++
++	if (!mmc->clock || mmc->clk_disable)
++		return 0;
++
++	rate = clk_set_rate(&plat->clk, mmc->clock);
++	if (IS_ERR_VALUE(rate))
++		return rate;
++
++	return 0;
++}
++
++static const struct sdhci_ops ingenic_sdhci_clk_ops = {
++	.set_ios_post	= ingenic_sdhci_set_ios_post,
 +};
 +
 +static int ingenic_sdhci_probe(struct udevice *dev)
@@ -58061,7 +58225,7 @@ index 0000000000..4b8140a3c1
 +	struct mmc_uclass_priv *upriv = dev_get_uclass_priv(dev);
 +	struct ingenic_sdhci_plat *plat = dev_get_plat(dev);
 +	struct sdhci_host *host = dev_get_priv(dev);
-+	struct clk clk;
++	struct clk *clk = &plat->clk;
 +	int ret;
 +
 +	host->name	= dev->name;
@@ -58075,13 +58239,14 @@ index 0000000000..4b8140a3c1
 +	host->quirks	= SDHCI_QUIRK_BROKEN_HISPD_MODE |
 +			  SDHCI_QUIRK_NO_1_8_V |
 +			  SDHCI_QUIRK_BROKEN_VOLTAGE |
-+			  SDHCI_QUIRK_WAIT_SEND_CMD;
++			  SDHCI_QUIRK_WAIT_SEND_CMD |
++			  SDHCI_QUIRK_WAIT_AFTER_RESET;
 +	host->voltages	= MMC_VDD_32_33 | MMC_VDD_33_34;
 +
-+	ret = clk_get_by_name(dev, "mmc", &clk);
++	ret = clk_get_by_name(dev, "mmc", clk);
 +	if (ret)
 +		return ret;
-+	ret = clk_enable(&clk);
++	ret = clk_enable(clk);
 +	if (ret)
 +		return ret;
 +
@@ -58093,8 +58258,10 @@ index 0000000000..4b8140a3c1
 +	sdhci_writew(host, SDHCI_CLOCK_INT_EN | SDHCI_CLOCK_INT_STABLE |
 +			   SDHCI_CLOCK_CARD_EN, SDHCI_CLOCK_CONTROL);
 +
-+	clk_set_rate(&clk, 25000000);
-+	host->max_clk	= clk_get_rate(&clk);
++	clk_set_rate(clk, 25000000);
++	host->max_clk	= clk_get_rate(clk);
++	if (dev_get_driver_data(dev) & INGENIC_SDHCI_CLK_FOLLOWS_IOS)
++		host->ops = &ingenic_sdhci_clk_ops;
 +
 +	ret = mmc_of_parse(dev, &plat->cfg);
 +	if (ret)
@@ -58118,8 +58285,10 @@ index 0000000000..4b8140a3c1
 +
 +static const struct udevice_id ingenic_sdhci_ids[] = {
 +	{ .compatible = "ingenic,a1-mmc" },
-+	{ .compatible = "ingenic,t32-mmc" },
-+	{ .compatible = "ingenic,t33-mmc" },
++	{ .compatible = "ingenic,t32-mmc",
++	  .data = INGENIC_SDHCI_CLK_FOLLOWS_IOS },
++	{ .compatible = "ingenic,t33-mmc",
++	  .data = INGENIC_SDHCI_CLK_FOLLOWS_IOS },
 +	{ .compatible = "ingenic,t40-mmc" },
 +	{ .compatible = "ingenic,t41-mmc" },
 +	{ }
@@ -58520,6 +58689,19 @@ index 651d986830..b98e7946c7 100644
  	{ }
  };
  
+diff --git a/drivers/mmc/sdhci.c b/drivers/mmc/sdhci.c
+index 97de02c262..4a8d026872 100644
+--- a/drivers/mmc/sdhci.c
++++ b/drivers/mmc/sdhci.c
+@@ -357,6 +357,8 @@ static int sdhci_send_command(struct mmc *mmc, struct mmc_cmd *cmd,
+ 
+ 	sdhci_reset(host, SDHCI_RESET_CMD);
+ 	sdhci_reset(host, SDHCI_RESET_DATA);
++	if (host->quirks & SDHCI_QUIRK_WAIT_AFTER_RESET)
++		udelay(1000);
+ 	if (stat & SDHCI_INT_TIMEOUT)
+ 		return -ETIMEDOUT;
+ 	else
 diff --git a/drivers/mtd/nand/spi/fmsh.c b/drivers/mtd/nand/spi/fmsh.c
 index dc6c3fc358..fcfdf474f5 100644
 --- a/drivers/mtd/nand/spi/fmsh.c
@@ -59301,10 +59483,10 @@ index 90c2e22997..e906f145fa 100644
 +extern struct xgmac_config xgmac_a1_config;
 diff --git a/drivers/net/dwc_eth_xgmac_ingenic.c b/drivers/net/dwc_eth_xgmac_ingenic.c
 new file mode 100644
-index 0000000000..4059b27f89
+index 0000000000..62216e1770
 --- /dev/null
 +++ b/drivers/net/dwc_eth_xgmac_ingenic.c
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,222 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * Ingenic A1 glue for the Synopsys DWC_ether_xgmac driver.
@@ -59402,7 +59584,19 @@ index 0000000000..4059b27f89
 +	 * window so the CPU and the DMA engine always agree on memory
 +	 * contents - the vendor a1_xgmac.c does the same. virt_to_phys()
 +	 * still yields the correct physical address from a KSEG1 pointer.
++	 *
++	 * Write the KSEG0 lines back first: the heap's zero fill can still be
++	 * dirty in the L1, and its eviction would clear live descriptors. The
++	 * core's own flush does not do it, cache operations on a KSEG1 address
++	 * have no effect.
 +	 */
++	xgmac_flush_buffer_generic(xgmac->tx_descs,
++				   XGMAC_DESCRIPTORS_TX * xgmac->desc_size);
++	xgmac_flush_buffer_generic(xgmac->rx_descs,
++				   XGMAC_DESCRIPTORS_RX * xgmac->desc_size);
++	xgmac_flush_buffer_generic(xgmac->tx_dma_buf, XGMAC_MAX_PACKET_SIZE);
++	xgmac_flush_buffer_generic(xgmac->rx_dma_buf, XGMAC_RX_BUFFER_SIZE);
++
 +	xgmac->tx_descs   = (void *)CKSEG1ADDR((unsigned long)xgmac->tx_descs);
 +	xgmac->rx_descs   = (void *)CKSEG1ADDR((unsigned long)xgmac->rx_descs);
 +	xgmac->tx_dma_buf = (void *)CKSEG1ADDR((unsigned long)xgmac->tx_dma_buf);
@@ -60113,6 +60307,89 @@ index e1630e1c22..e21ab21fe5 100644
  U_BOOT_PHY_DRIVER(motorcomm8511) = {
  	.name          = "YT8511 Gigabit Ethernet",
  	.uid           = PHY_ID_YT8511,
+diff --git a/drivers/net/phy/ti_phy_init.c b/drivers/net/phy/ti_phy_init.c
+index 850c0cbec9..857695b1ca 100644
+--- a/drivers/net/phy/ti_phy_init.c
++++ b/drivers/net/phy/ti_phy_init.c
+@@ -8,11 +8,16 @@
+  */
+ 
+ #include <phy.h>
++#include <linux/delay.h>
+ #include "ti_phy_init.h"
+ 
+ #define DP83822_DEVADDR		0x1f
+ 
+ #define MII_DP83822_RCSR	0x17
++#define MII_DP83822_RESET_CTRL	0x1f
++
++/* RESET_CTRL bits */
++#define DP83822_SW_RESET	BIT(15)
+ 
+ /* RCSR bits */
+ #define DP83822_RX_CLK_SHIFT	BIT(12)
+@@ -56,6 +61,25 @@ static int dp83822_config(struct phy_device *phydev)
+ 	return genphy_config_aneg(phydev);
+ }
+ 
++/*
++ * A DP83825 can come out of power-on in a state where it never finds a link.
++ * Only the reset in RESET_CTRL clears that, the one in BMCR does not.
++ */
++static int dp83825_config(struct phy_device *phydev)
++{
++	int ret;
++
++	ret = phy_write(phydev, MDIO_DEVAD_NONE, MII_DP83822_RESET_CTRL,
++			DP83822_SW_RESET);
++	if (ret < 0)
++		return ret;
++
++	/* the registers are accessible again 2 ms after a reset */
++	mdelay(2);
++
++	return genphy_config_aneg(phydev);
++}
++
+ U_BOOT_PHY_DRIVER(dp83822) = {
+ 	.name = "TI DP83822",
+ 	.uid = 0x2000a240,
+@@ -91,7 +115,7 @@ U_BOOT_PHY_DRIVER(dp83825s) = {
+ 	.uid = 0x2000a140,
+ 	.mask = 0xfffffff0,
+ 	.features = PHY_BASIC_FEATURES,
+-	.config = &genphy_config_aneg,
++	.config = &dp83825_config,
+ 	.startup = &genphy_startup,
+ 	.shutdown = &genphy_shutdown,
+ };
+@@ -101,7 +125,7 @@ U_BOOT_PHY_DRIVER(dp83825i) = {
+ 	.uid = 0x2000a150,
+ 	.mask = 0xfffffff0,
+ 	.features = PHY_BASIC_FEATURES,
+-	.config = &genphy_config_aneg,
++	.config = &dp83825_config,
+ 	.startup = &genphy_startup,
+ 	.shutdown = &genphy_shutdown,
+ };
+@@ -111,7 +135,7 @@ U_BOOT_PHY_DRIVER(dp83825m) = {
+ 	.uid = 0x2000a160,
+ 	.mask = 0xfffffff0,
+ 	.features = PHY_BASIC_FEATURES,
+-	.config = &genphy_config_aneg,
++	.config = &dp83825_config,
+ 	.startup = &genphy_startup,
+ 	.shutdown = &genphy_shutdown,
+ };
+@@ -121,7 +145,7 @@ U_BOOT_PHY_DRIVER(dp83825cs) = {
+ 	.uid = 0x2000a170,
+ 	.mask = 0xfffffff0,
+ 	.features = PHY_BASIC_FEATURES,
+-	.config = &genphy_config_aneg,
++	.config = &dp83825_config,
+ 	.startup = &genphy_startup,
+ 	.shutdown = &genphy_shutdown,
+ };
 diff --git a/drivers/pinctrl/Kconfig b/drivers/pinctrl/Kconfig
 index 04785a927f..9cff18f19d 100644
 --- a/drivers/pinctrl/Kconfig
@@ -62296,10 +62573,10 @@ index 0000000000..f4f31636a7
 +#endif /* _DRIVERS_RAM_INGENIC_DDR_INNOPHY_H */
 diff --git a/drivers/ram/ingenic/ddr_innophy_phy_a1.c b/drivers/ram/ingenic/ddr_innophy_phy_a1.c
 new file mode 100644
-index 0000000000..d42f00eac7
+index 0000000000..441b08d7a1
 --- /dev/null
 +++ b/drivers/ram/ingenic/ddr_innophy_phy_a1.c
-@@ -0,0 +1,222 @@
+@@ -0,0 +1,232 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * Ingenic A1 (XBurst2) Innophy DDR3 PHY paths for the UCLASS_RAM driver.
@@ -62313,8 +62590,8 @@ index 0000000000..d42f00eac7
 + * ingenic_ddr_sdram_init().
 + *
 + * A1 vs T40/T41 family deltas handled here:
-+ *   - CPM DDRCDR lives at CPM+0x3c (T40/T41 use +0x2c) and A1 leaves the
-+ *     clock-source mux to the bootrom, so A1 needs its own CGU path.
++ *   - CPM DDRCDR lives at CPM+0x3c (T40/T41 use +0x2c) and the DDR clock
++ *     has to be ungated, so A1 needs its own CGU path.
 + *   - PHY PLL lock is PHY+0x180 bit2; DQ width at PHY+0x034; the drive/
 + *     ODT/DQS/DQ/VREF tuning uses the per-index ddr3_param layout in the
 + *     a1_phy sub-struct rather than the T41 efuse par[] table.
@@ -62326,6 +62603,7 @@ index 0000000000..d42f00eac7
 +
 +#include <asm/io.h>
 +#include <linux/delay.h>
++#include <mach/a1-variant.h>
 +
 +#include "ddr_innophy.h"
 +
@@ -62334,6 +62612,8 @@ index 0000000000..d42f00eac7
 +#define A1_CPM_CLKGR0		0x30u
 +#define A1_CPM_CLKGR0_DDR	(1u << 3)
 +#define A1_CPM_DDRCDR		0x3cu		/* T40/T41 use 0x2c */
++#define A1_DDRCDR_SRC_CPU_PLL	1u
++#define A1_DDRCDR_SRC_MPLL	2u
 +
 +/* ----- A1 Innophy PHY register byte offsets (from the PHY base, i.e.
 + * DDRC base + DDR_PHY_OFFSET). Mirrors vendor ddrp register indices
@@ -62379,10 +62659,10 @@ index 0000000000..d42f00eac7
 +}
 +
 +/*
-+ * A1 CGU: ungate the DDR clock (CLKGR0 bit 3) and re-latch the DDRCDR
-+ * divider off the (pll_init-reprogrammed) MPLL. A1 leaves the clock
-+ * source bits to the bootrom (no source-mux write), and its DDRCDR is
-+ * at CPM+0x3c, so it cannot share the T40/T41 ingenic_ddr_cgu_init().
++ * A1 CGU: ungate the DDR clock (CLKGR0 bit 3), select its source (bits 31:30,
++ * the bootrom leaves the CPU PLL) and latch the DDRCDR divider. DDRCDR is at
++ * CPM+0x3c, so this cannot share the T40/T41 ingenic_ddr_cgu_init().
++ * A chip the setpoint is not meant for stays on the CPU PLL, 552 MHz.
 + * Divider = MPLL/DDR - 1 (1 for the MPLL/2 setpoint all A1 SKUs use).
 + */
 +void ingenic_ddr_a1_cgu_init(const struct ingenic_ddr_params *v)
@@ -62390,11 +62670,18 @@ index 0000000000..d42f00eac7
 +	void __iomem *clkgr0 = (void __iomem *)(uintptr_t)(A1_CPM_BASE + A1_CPM_CLKGR0);
 +	void __iomem *ddrcdr = (void __iomem *)(uintptr_t)(A1_CPM_BASE + A1_CPM_DDRCDR);
 +	u32 cdr = (v->mpll_hz / v->ddr_hz) - 1;
++	u32 src = a1_ddr_804m_ok(a1_variant()) ? A1_DDRCDR_SRC_MPLL :
++						 A1_DDRCDR_SRC_CPU_PLL;
 +	u32 r;
 +
 +	r = readl(clkgr0);
 +	r &= ~A1_CPM_CLKGR0_DDR;
 +	writel(r, clkgr0);
++
++	r = readl(ddrcdr);
++	r &= ~(3u << 30);
++	r |= src << 30;
++	writel(r, ddrcdr);
 +
 +	r = readl(ddrcdr);
 +	r &= ~(0xf | (0x3fu << 24));		/* clear divider + CE/BUSY/STOP */
@@ -71112,6 +71399,23 @@ index b427253b91..ab23394c3d 100644
  
  /* Status Register 3 bits. */
  #define SR3_WPS			BIT(2)
+diff --git a/include/sdhci.h b/include/sdhci.h
+index fb847821d5..4b037c401a 100644
+--- a/include/sdhci.h
++++ b/include/sdhci.h
+@@ -256,6 +256,12 @@
+ #define SDHCI_QUIRK_SUPPORT_SINGLE	(1 << 10)
+ /* Capability register bit-63 indicates HS400 support */
+ #define SDHCI_QUIRK_CAPS_BIT63_FOR_HS400	BIT(11)
++/*
++ * The CMD/DATA line reset after a command error reports completion
++ * before the controller can take the next command (seen at a slow SD
++ * identification clock); wait before going on.
++ */
++#define SDHCI_QUIRK_WAIT_AFTER_RESET	BIT(12)
+ 
+ /* to make gcc happy */
+ struct sdhci_host;
 diff --git a/include/spl.h b/include/spl.h
 index 390d18fd9d..8c4a810f05 100644
 --- a/include/spl.h
@@ -71309,7 +71613,7 @@ index 0000000000..d1ab42f445
 +
 +#endif
 diff --git a/lib/Kconfig b/lib/Kconfig
-index e86548985d..cfc8926f66 100644
+index e86548985d..0a77e595db 100644
 --- a/lib/Kconfig
 +++ b/lib/Kconfig
 @@ -732,6 +732,13 @@ config SPL_CRC32
@@ -71382,7 +71686,23 @@ index e86548985d..cfc8926f66 100644
  config ZLIB_UNCOMPRESS
  	bool "Enables zlib's uncompress() functionality"
  	help
-@@ -1065,6 +1107,14 @@ config SPL_LZO
+@@ -1033,6 +1075,15 @@ config VPL_LZ4
+ 	  fast compression and decompression speed. It belongs to the LZ77
+ 	  family of byte-oriented compression schemes.
+ 
++config LZMA_MIPS_PAYLOAD
++	bool "Tune the LZMA compressed U-Boot image for MIPS code"
++	depends on MIPS && SPL_LZMA
++	help
++	  Pack u-boot.bin.lzma with literal and position bits that follow the
++	  4-byte MIPS instructions (lc=1, lp=2) and a full search instead of
++	  the generic preset 3. This saves about 18 KiB of a 500 KiB U-Boot.
++	  lc + lp stays at 3, so SPL needs no more heap to unpack it.
++
+ config SPL_LZMA
+ 	bool "Enable LZMA decompression support for SPL build"
+ 	depends on SPL
+@@ -1065,6 +1116,14 @@ config SPL_LZO
  	help
  	  This enables support for LZO compression algorithm in the SPL.
  
@@ -71397,7 +71717,7 @@ index e86548985d..cfc8926f66 100644
  config SPL_GZIP
  	bool "Enable gzip decompression support for SPL build"
  	select SPL_ZLIB
-@@ -1082,6 +1132,13 @@ config SPL_ZLIB
+@@ -1082,6 +1141,13 @@ config SPL_ZLIB
  	help
  	  This enables compression lib for SPL boot.
  
