@@ -1,0 +1,19 @@
+--- a/arch/mips/mach-xburst/t33/sdram.c
++++ b/arch/mips/mach-xburst/t33/sdram.c
+@@ -324,11 +324,13 @@
+ 	} while (!(stat & 0x1));
+ 
+ #if defined(CONFIG_T33_DDR3)
+-	t33_spl_puts("DBG: pre write_leveling\n");
++	/* Vendor SPL runs calibration before write-leveling: ddrp_dqs_calibration()
++	 * sets up the PHY delay lines that write-leveling's completion poll depends on. */
++	t33_spl_puts("DBG: pre dqs_calibration\n");
++	ddrp_dqs_calibration();
++	t33_spl_puts("DBG: post dqs_calibration / pre write_leveling\n");
+ 	ddrp_training_write_leveling();
+ 	t33_spl_puts("DBG: post write_leveling\n");
+-	ddrp_dqs_calibration();
+-	t33_spl_puts("DBG: post dqs_calibration\n");
+ 	ddrp_training_read_training();
+ 	t33_spl_puts("DBG: post read_training\n");
+ 	ddrp_training_write_training();

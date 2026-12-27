@@ -1,0 +1,59 @@
+--- a/arch/mips/mach-xburst/t33/sdram.c
++++ b/arch/mips/mach-xburst/t33/sdram.c
+@@ -18,6 +18,8 @@
+  */
+ 
+ #include <config.h>
++
++void t33_spl_puts(const char *s); /* defined in arch/mips/mach-xburst/t33/serial.c */
+ #include <asm/io.h>
+ #include <linux/delay.h>
+ #include <mach/t33.h>
+@@ -322,11 +324,15 @@
+ 	} while (!(stat & 0x1));
+ 
+ #if defined(CONFIG_T33_DDR3)
+-	printf("DDR hardware training ...\n");
++	t33_spl_puts("DBG: pre write_leveling\n");
+ 	ddrp_training_write_leveling();
++	t33_spl_puts("DBG: post write_leveling\n");
+ 	ddrp_dqs_calibration();
++	t33_spl_puts("DBG: post dqs_calibration\n");
+ 	ddrp_training_read_training();
++	t33_spl_puts("DBG: post read_training\n");
+ 	ddrp_training_write_training();
++	t33_spl_puts("DBG: post write_training\n");
+ #else
+ 	ddrp_dqs_calibration();
+ 	printf("DDR soft training ...\n");
+@@ -569,11 +575,16 @@
+ 
+ 	ddrc_writel(SWCTLSTATIC, 0x1);
+ 	ddrc_writel(SWCTL, 0x0);
++	t33_spl_puts("DBG: pre ddrc_init\n");
+ 
+ 	ddrc_init(p[T33_KGD_RTT_DIC]);
++	t33_spl_puts("DBG: post ddrc_init\n");
+ 	ddrp_init(ddrc_reset);
++	t33_spl_puts("DBG: post ddrp_init\n");
+ 	ddrp_set_drv_odt(p);
++	t33_spl_puts("DBG: post ddrp_set_drv_odt\n");
+ 	ddrp_training();
++	t33_spl_puts("DBG: post ddrp_training\n");
+ 
+ 	/* re-attach ISP/VPU/IVDC/TNPU */
+ 	SET_INNOPHY_REG2(DDR_IO_BASE + 0x20, 19, 19, 1);
+@@ -590,10 +601,11 @@
+ {
+ 	enable_cpu_read_ddr();
+ 
+-	printf("sdram init start\n");
++	t33_spl_puts("DBG: sdram_init start\n");
+ 	ddr_clk_init();
++	t33_spl_puts("DBG: post ddr_clk_init\n");
+ 	ddrc_dfi_init();
+-	printf("sdram init Finished\n");
++	t33_spl_puts("DBG: sdram_init done\n");
+ }
+ 
+ phys_size_t t33_sdram_size(void)

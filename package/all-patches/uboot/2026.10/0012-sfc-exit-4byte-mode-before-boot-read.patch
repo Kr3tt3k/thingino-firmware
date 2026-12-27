@@ -1,0 +1,29 @@
+--- a/arch/mips/mach-xburst/t33/sfc.c
++++ b/arch/mips/mach-xburst/t33/sfc.c
+@@ -9,9 +9,26 @@
+ 	return sfc_nor_load(off, len, dst);
+ }
+ 
++/*
++ * Exit 4-byte addressing mode (standard legacy opcode 0xE9, no address,
++ * no data). Some SPI-NOR parts latch EN4B (0xB7) non-volatilely once
++ * Linux's mtd/spi-nor driver switches into 4-byte addressing for a >16 MiB
++ * chip; that latch survives a warm/watchdog reset (only a real power cycle
++ * clears it), but sfc_nor_load() above always sends a fixed 3-byte address
++ * (SFC_NOR_CMD_READ/SFC_NOR_ADDR_LEN). If the chip is still in 4-byte mode
++ * from a previous Linux session, that mismatch makes this read return
++ * garbage, surfacing as "bad U-Boot image magic". EX4B is a standard,
++ * harmless no-op on chips already in 3-byte mode or without 4-byte support.
++ */
++static int sfc_exit_4byte(void)
++{
++	return sfc_execution(0xe9, 0, 0, 0, 0, NULL, 0);
++}
++
+ /* Entry point used by board_init_f(): load U-Boot proper from NOR. */
+ void t33_spl_load_uboot(void)
+ {
+ 	sfc_init();
++	sfc_exit_4byte();
+ 	t33_spl_load_image(sfc_boot_read);
+ }

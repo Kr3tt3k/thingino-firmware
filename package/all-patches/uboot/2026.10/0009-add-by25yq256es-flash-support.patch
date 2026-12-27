@@ -1,0 +1,12 @@
+--- a/drivers/mtd/spi/spi-nor-ids.c
++++ b/drivers/mtd/spi/spi-nor-ids.c
+@@ -83,6 +83,9 @@
+ 	       SECT_4K | SPI_NOR_DUAL_READ | SPI_NOR_QUAD_READ) },
+ 	{ INFO("by25q128as", 0x684018, 0, 64 * 1024, 256,
+ 	       SECT_4K | SPI_NOR_DUAL_READ | SPI_NOR_QUAD_READ) },
++	{ INFO("by25yq256es", 0x684019, 0, 64 * 1024, 512,
++	       SECT_4K | SPI_NOR_DUAL_READ | SPI_NOR_QUAD_READ |
++	       SPI_NOR_4B_OPCODES) },
+ 	{ INFO("by25q256fs", 0x684919, 0, 64 * 1024, 512,
+ 	       SECT_4K | SPI_NOR_DUAL_READ | SPI_NOR_QUAD_READ |
+ 	       SPI_NOR_4B_OPCODES) },
