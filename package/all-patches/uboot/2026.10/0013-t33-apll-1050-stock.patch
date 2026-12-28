@@ -1,0 +1,11 @@
+--- a/arch/mips/mach-xburst/t33/pll.c
++++ b/arch/mips/mach-xburst/t33/pll.c
+@@ -30,7 +30,7 @@
+  */
+ #define T33_CPCCR_DEFAULT	0x55700000u
+ #if defined(CONFIG_T33_DDR3_W631_900)	/* T33N: APLL 950 / MPLL 900 / DDR 900 */
+-#define T33_CPAPCR	0x1db0e1c1u
++#define T33_CPAPCR	0x20d0e1c1u	/* APLL 1050: M 475->525, same N=3/OD0=1/OD1=4; 24*525/12=1050 (stock boot: apll/cpu=1050, l2c/sclka=525) */
+ #define T33_CPMPCR	0x04b051c1u
+ #define T33_CPCCR_DIV	0x55794410u	/* H0/H2DIV 4, PDIV 9: 900/5=180 ahb, 900/10=90 apb (stock PRJ008-verified; DDR divider fields untouched) */
+ #define T33_CPCCR_SEL	0x9a094410u
