@@ -1,0 +1,24 @@
+From: Thingino <thingino@local>
+Date: Tue, 29 Dec 2026 17:00:00 +0100
+Subject: [PATCH] open-isp: set ZRT_ENV for SC4336P dual sensor
+
+Set the vendor-internal ZRT_ENV variables required by the open ISP
+Makefile so the builtin ISP probes with the correct sensors.
+
+---
+ arch/mips/xburst/lib/isp/Makefile | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/arch/mips/xburst/lib/isp/Makefile b/arch/mips/xburst/lib/isp/Makefile
+index 0000000..1111111 100644
+--- a/arch/mips/xburst/lib/isp/Makefile
++++ b/arch/mips/xburst/lib/isp/Makefile
+@@ -1,3 +1,8 @@
++# Open ISP sensor selection (vendor-internal vars)
++ZRT_ENV_SENSOR=sc4336p
++ZRT_ENV_SENSOR1=sc4336ps1
++ZRT_ENV_SENSOR_NUM=2
++
+ # SPDX-License-Identifier: GPL-2.0
+ #
+ # Makefile for the Ingenic TX-ISP driver
