@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000013 Mon Sep 17 00:00:00 2001
+From: WLTB-Gino <gino@wltechblog.com>
+Subject: [PATCH 0013] t33 ISP: guard probe-time IQ push when BUILT_IN_SENSOR_SETTING=n
+
+BUILT_IN=n compiles out the strong get_sensor_setting/get_sensor_setting_len
+(tx-isp-device.c 612-996), leaving weak stubs returning NULL/0.
+tx_isp_riscv_hf_resize() pushed paddr=0,size=0 via TISP_VIDIOC_SET_TIZIANO_PAR
+unconditionally during platform probe; the closed firmware core
+(lib_tisp_refresh_para -> tisp_bin_data_parse) dereferenced the NULL block
+(BadVA 0x0, ExcCode 02, swapper PID1, ~100ms after tx-isp-probe ok).
+
+Skip the probe-time SET_TIZIANO_PAR push when paddr/size are 0. Userspace
+(libimp) still pushes IQ from /etc/sensor/<sensor>-t33.bin via its own
+ioctl at stream start, same as the tx-isp module flows on t23/t41.
+
+Signed-off-by: WLTB-Gino <gino@wltechblog.com>
+---
+--- a/arch/mips/xburst/lib/isp/tx-isp-fast.c
++++ b/arch/mips/xburst/lib/isp/tx-isp-fast.c
+@@ -1434,7 +1434,11 @@
+ 					st_bin_attr.paddr = virt_to_phys((void *)get_sensor_setting(st_bin_attr.vinum,iq_index,TISP_LINEAR_DAY));
+ 					st_bin_attr.size = get_sensor_setting_len(st_bin_attr.vinum,iq_index,TISP_LINEAR_DAY);
+ 				}
+-				tx_isp_unlocked_ioctl_first(TISP_VIDIOC_SET_TIZIANO_PAR,(unsigned long)&st_bin_attr);
++				if (!st_bin_attr.paddr || !st_bin_attr.size) {
++					printk("IQ: no built-in sensor settings (BUILT_IN=n); skipping probe-time push\n");
++				} else {
++					tx_isp_unlocked_ioctl_first(TISP_VIDIOC_SET_TIZIANO_PAR,(unsigned long)&st_bin_attr);
++				}
+ 			}
+ 	}
+ 	vi_num = 0;
