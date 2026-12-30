@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000001 Mon Sep 17 00:00:00 2001
+From: WLTB-Gino <gino@wltechblog.com>
+Subject: [PATCH] t33: fix first-time media build (gcc>=5.4 v4l2 fields + iq_data fops guard)
+
+Two hard errors surface the first time drivers/media actually compiles on
+4.4.94 (any config with MEDIA_SUPPORT=y + V4L_PLATFORM_DRIVERS=y, e.g.
+VIDEO_TX_ISP builtin on T33):
+
+1. include/uapi/linux/videodev2.h gated the four extended v4l2_pix_format
+   fields (flags/ycbcr_enc/quantization/xfer_func) behind
+   '#if GCC_VERSION == 50400' -- the vendor's internal gcc exactly. With
+   any other gcc the fields vanish while drivers/media/v4l2-core/
+   v4l2-ioctl.c prints them unconditionally:
+     v4l2-ioctl.c:270: error: 'const struct v4l2_pix_format' has no member
+     named 'flags' (and ycbcr_enc / quantization / xfer_func)
+   Change to >= 50400: keeps vendor-gcc5.4 layout IDENTICAL (fields were
+   present there either way), enables all newer gcc. ABI note: the ISP
+   private header copy (arch/mips/xburst/lib/isp/include/tx-isp-videodev.h)
+   already uses >= 50400, so the precompiled firmware core expects the
+   extended layout on any non-5.4 gcc -- the == 50400 gate would have made
+   kernel and blob disagree about struct size had anything else included
+   the uapi header.
+
+2. drivers/media/platform/tx-isp/tx-isp-device.c calls
+   proc_create("iq_data", ..., &iq_data_proc_fops) unconditionally in
+   tx_isp_PRJ008_init(), but iq_data_proc_fops is only defined inside
+   '#ifdef CONFIG_BUILT_IN_SENSOR_SETTING'. With BUILT_IN_SENSOR_SETTING=n
+   (the usual builtin-ISP config):
+     tx-isp-device.c:1013: error: 'iq_data_proc_fops' undeclared
+   Wrap the call in the same guard (the iq_data proc node only makes sense
+   with the built-in IQ tables anyway).
+
+Inert for every config that does not enable MEDIA_SUPPORT=y (tx-isp dir
+only builds behind VIDEO_TX_ISP; v4l2-ioctl.c only builds behind VIDEO_DEV).
+---
+ include/uapi/linux/videodev2.h                  | 2 +-
+ drivers/media/platform/tx-isp/tx-isp-device.c   | 4 +++-
+ 2 files changed, 4 insertions(+), 2 deletions(-)
+
+--- a/include/uapi/linux/videodev2.h
++++ b/include/uapi/linux/videodev2.h
+@@ -457,7 +457,7 @@ struct v4l2_pix_format {
+ 	__u32          		sizeimage;
+ 	__u32			colorspace;	/* enum v4l2_colorspace */
+ 	__u32			priv;		/* private data, depends on pixelformat */
+-#if GCC_VERSION == 50400
++#if GCC_VERSION >= 50400
+ 	__u32			flags;		/* format flags (V4L2_PIX_FMT_FLAG_*) */
+ 	__u32			ycbcr_enc;	/* enum v4l2_ycbcr_encoding */
+ 	__u32			quantization;	/* enum v4l2_quantization */
+--- a/drivers/media/platform/tx-isp/tx-isp-device.c
++++ b/drivers/media/platform/tx-isp/tx-isp-device.c
+@@ -1010,7 +1010,9 @@ static int __init tx_isp_PRJ008_init(void)
+ #ifdef CONFIG_ZERATUL
+ 	zeratul_proc_create();
+ #endif
++#ifdef CONFIG_BUILT_IN_SENSOR_SETTING
+ 	proc_create("iq_data", S_IRUGO, NULL, &iq_data_proc_fops);
++#endif
+ 	return retval;
+ }
+ 
