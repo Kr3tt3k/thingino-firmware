@@ -17,7 +17,7 @@ index 0000000..1111111 100644
 +# Open ISP sensor selection (vendor-internal vars)
 +ZRT_ENV_SENSOR=sc4336p
 +ZRT_ENV_SENSOR1=sc4336ps1
-+ZRT_ENV_SENSOR_NUM=2
++ZRT_ENV_SENSOR_NUM=1
 +
  ifeq ($(CONFIG_SOC_PRJ008),y)
  SOC_TYPE = PRJ008
