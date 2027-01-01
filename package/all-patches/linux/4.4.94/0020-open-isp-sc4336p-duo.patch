@@ -19,6 +19,8 @@ index 0000000..1111111 100644
 +ZRT_ENV_SENSOR1=sc4336ps1
 +ZRT_ENV_SENSOR_NUM=2
 +
- # SPDX-License-Identifier: GPL-2.0
- #
- # Makefile for the Ingenic TX-ISP driver
+ ifeq ($(CONFIG_SOC_PRJ008),y)
+ SOC_TYPE = PRJ008
+ else
+-- 
+2.43.0
