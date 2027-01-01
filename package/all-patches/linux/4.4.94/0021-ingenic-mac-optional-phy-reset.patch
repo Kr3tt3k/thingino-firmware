@@ -2,9 +2,6 @@ From: Thingino <thingino@local>
 Date: Thu, 1 Jan 2026 17:55:00 +0100
 Subject: [PATCH] ingenic-mac: make PHY hardware reset optional
 
-The driver currently treats a missing or invalid "ingenic,rst-gpio"
-as a fatal error and aborts the probe. Make the reset optional.
-
 ---
  drivers/net/ethernet/ingenic/ingenic_mac.c | 5 +++--
  1 file changed, 3 insertions(+), 2 deletions(-)
@@ -27,5 +24,3 @@ index abcdef0..1234567 100644
  	}
  
  	ret = devm_gpio_request(dev, gmac->reset_gpio, "mac-hw-rst");
--- 
-2.43.0
