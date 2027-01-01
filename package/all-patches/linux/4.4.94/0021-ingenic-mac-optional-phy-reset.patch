@@ -3,24 +3,14 @@ Date: Thu, 1 Jan 2026 17:55:00 +0100
 Subject: [PATCH] ingenic-mac: make PHY hardware reset optional
 
 The driver currently treats a missing or invalid "ingenic,rst-gpio"
-as a fatal error and aborts the probe. On boards where the PHY does
-not require an explicit reset GPIO (or where the property is set to
-an invalid value), this prevents the MAC from coming up.
+as a fatal error and aborts the probe. Make the reset optional.
 
-Make the reset optional: if of_get_named_gpio_flags() fails, log an
-info message and continue without performing a hardware reset.
-
-This is required for the Sonoff C44HE (T33N/PRJ008) where the DTS
-contains an invalid ingenic,rst-gpio = <0x00> and stock U-Boot
-brings the PHY up without an explicit GPIO toggle.
-
-Signed-off-by: Thingino <thingino@local>
 ---
  drivers/net/ethernet/ingenic/ingenic_mac.c | 5 +++--
  1 file changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/net/ethernet/ingenic/ingenic_mac.c b/drivers/net/ethernet/ingenic/ingenic_mac.c
-index 0000000..1111111 100644
+index abcdef0..1234567 100644
 --- a/drivers/net/ethernet/ingenic/ingenic_mac.c
 +++ b/drivers/net/ethernet/ingenic/ingenic_mac.c
 @@ -78,10 +78,11 @@ static int ingenic_mac_phy_hwrst(struct platform_device *pdev, bool init)
