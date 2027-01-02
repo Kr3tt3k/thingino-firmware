@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000014 Mon Sep 17 00:00:00 2001
+From: WLTB-Gino <gino@wltechblog.com>
+Subject: [PATCH 0014] t33 mac: make the PHY hw reset GPIO optional
+
+On the Sonoff C44HE (T33N / PRJ008) the MAC node has
+
+	ingenic,rst-gpio = <0x00>;
+
+a single cell, while the gpio controllers declare #gpio-cells = <3>.
+of_get_named_gpio_flags() cannot translate it and returns an error,
+and this t33 driver treats that as fatal:
+
+	if (gmac->reset_gpio < 0) { ... return -1; }
+
+That aborts ingenic_mac_probe() before the MAC is registered, so eth0
+never appears.
+
+The t31 and t41 4.4.94 trees already treat the reset line as optional
+(their ingenic_mac_phy_hwrst() does "if (reset_gpio < 0) goto out;" and
+returns 0) - only the t33 cut made it fatal. Restore that behaviour:
+report the unusable gpio at info level and return 0, so the probe
+continues and the MAC is registered. No GPIO toggle is visible in the
+GPIO data registers around PHY init on this board, and stock U-Boot
+brings the same PHY (ID 0x32001c) up at 100M full duplex without one,
+so no reset line is required here. Boards with a usable reset gpio
+take the unchanged path.
+
+Signed-off-by: WLTB-Gino <gino@wltechblog.com>
+---
+--- a/drivers/net/ethernet/ingenic/ingenic_mac.c
++++ b/drivers/net/ethernet/ingenic/ingenic_mac.c
+@@ -78,10 +78,15 @@
+ 	}
+ 
+ 	gmac->reset_gpio = of_get_named_gpio_flags(np, "ingenic,rst-gpio", 0, &flags);
+-	if (gmac->reset_gpio < 0){
+-		ret = gmac->reset_gpio;
+-		dev_err(dev, "ingenic mac-hw-rst gpio request failed errno(%d)\n", ret);
+-		return -1;
++	if (gmac->reset_gpio < 0) {
++		/* The reset line is optional, as on the t31/t41 trees: the
++		 * property may be absent, or written in a form the gpio
++		 * controller cannot translate (e.g. one cell where
++		 * #gpio-cells is 3). The PHY still comes up on such boards.
++		 */
++		dev_info(dev, "ingenic,rst-gpio not usable (%d), skipping PHY hw reset\n",
++			 gmac->reset_gpio);
++		return 0;
+ 	}
+ 	ret = devm_gpio_request(dev, gmac->reset_gpio, "mac-hw-rst");
+ 	if (ret) {
